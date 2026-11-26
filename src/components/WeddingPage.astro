@@ -15,6 +15,8 @@ import Countdown from './Countdown.astro';
 import Wishes from './Wishes.astro';
 import Footer from './Footer.astro';
 import MusicToggle from './MusicToggle.astro';
+import Gift from './Gift.astro';
+import Toast from './Toast.astro';
 import { sides, type SideKey } from '../data/wedding';
 
 interface Props { side: SideKey }
@@ -35,7 +37,9 @@ const s = sides[side];
     <Filmstrip />
     <Countdown />
     <Wishes />
+    <Gift />
   </main>
   <Footer />
+  <Toast />
   <MusicToggle />
 </Base>

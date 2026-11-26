@@ -183,6 +183,7 @@ export const nav = [
   { id: 'khoanh-khac', label: 'Khoảnh khắc' },
   { id: 'su-kien', label: 'Sự kiện' },
   { id: 'loi-chuc', label: 'Lời chúc' },
+  { id: 'mung-cuoi', label: 'Mừng cưới' },
 ];
 
 /**
@@ -204,6 +205,10 @@ export const wishes = {
   ],
 };
 
+/**
+ * MỪNG CƯỚI — mã QR chuyển khoản. Chép ảnh QR (PNG/JPG chụp từ app ngân hàng) vào public/qr/
+ * rồi điền đường dẫn, vd. qr: '/qr/chu-re.png'. Để null = hiện ô trống chờ ảnh.
+ */
 export const gifts = [
   { who: 'Chú rể', name: '[TÊN CHỦ TÀI KHOẢN]', bank: '[NGÂN HÀNG]', account: '[SỐ TÀI KHOẢN]', qr: null as string | null },
   { who: 'Cô dâu', name: '[TÊN CHỦ TÀI KHOẢN]', bank: '[NGÂN HÀNG]', account: '[SỐ TÀI KHOẢN]', qr: null as string | null },

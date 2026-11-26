@@ -150,14 +150,46 @@ function heroIntro() {
       // nhịp tim: thình thịch 2 lần
       .to(fill, { keyframes: [{ scale: 1.14, duration: 0.14 }, { scale: 1, duration: 0.18 }, { scale: 1.2, duration: 0.14 }, { scale: 1, duration: 0.3 }], ease: 'power1.inOut' }, 0.15)
       .to('[data-loader-heart]', { scale: 1.06, duration: 0.3, yoyo: true, repeat: 1, ease: 'power1.inOut' }, 0.15)
-      .to('[data-loader-heart]', { yPercent: -40, autoAlpha: 0, duration: 0.6, ease: 'power3.in' }, '+=.1')
-      .to('[data-loader-names] > *, .loader__top, .loader__bottom', { yPercent: -60, duration: 0.6, stagger: 0.04, ease: 'power3.in' }, '<')
-      .to(el, { yPercent: -100, duration: 1.2, ease: 'expo.inOut' }, '-=.15')
-      .add(heroIntro, '-=.75')
-      .add(() => el.remove());
+      .add(waitOpen);
   };
+  // Khách bấm "Mở thiệp" -> mở màn + phát nhạc (lần chạm này cho phép trình duyệt phát nhạc có tiếng)
+  const exit = () => gsap.timeline()
+    .to('[data-loader-heart]', { yPercent: -40, autoAlpha: 0, duration: 0.6, ease: 'power3.in' })
+    .to('[data-loader-names] > *, .loader__top, .loader__bottom', { yPercent: -60, duration: 0.6, stagger: 0.04, ease: 'power3.in' }, '<')
+    .to(el, { yPercent: -100, duration: 1.2, ease: 'expo.inOut' }, '-=.15')
+    .add(heroIntro, '-=.75')
+    .add(() => el.remove());
+  function waitOpen() {
+    const btn = $<HTMLButtonElement>('[data-loader-open]');
+    if (!btn) { exit(); return; }
+    btn.hidden = false;
+    const hint = $('.loader__hint [data-no-guest]', el); if (hint) hint.textContent = 'Chạm để mở thiệp & nghe nhạc';
+    gsap.from(btn, { y: 16, autoAlpha: 0, duration: 0.6, ease: 'expo.out' });
+    btn.focus({ preventScroll: true });
+    btn.addEventListener('click', () => {
+      window.dispatchEvent(new Event('dc:open')); // nhạc nền nghe sự kiện này (ngay trong lần bấm)
+      btn.disabled = true;
+      exit();
+    }, { once: true });
+  }
   gsap.ticker.add(loop);
 })();
+
+/* ================= Thông báo lời chúc nổi (tải sau màn chờ) ================= */
+window.addEventListener('dc:intro-done', () => setTimeout(() => import('./wish-ticker').then((m) => m.startTicker()), 1500), { once: true });
+
+/* ================= Sao chép số TK (mục Mừng cưới) ================= */
+const toast = $('#toast');
+let toastT = 0;
+const toastMsg = (m: string) => {
+  if (!toast) return;
+  toast.textContent = m; toast.classList.add('is-on');
+  clearTimeout(toastT); toastT = window.setTimeout(() => toast.classList.remove('is-on'), 2200);
+};
+$$('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(b.dataset.copy || ''); toastMsg('Đã sao chép số tài khoản'); }
+  catch { toastMsg('Không sao chép được, vui lòng chép thủ công'); }
+}));
 
 const menu = $('#menu');
 const openBtn = $('#menu-open');
@@ -261,7 +293,8 @@ $$<HTMLAnchorElement>('a[data-goto]').forEach((a) => a.addEventListener('click',
     };
     ['pointerdown', 'keydown', 'touchend'].forEach((ev) => window.addEventListener(ev, first, { capture: true, passive: true }));
     // thử tự phát sau màn chờ (không tải mp3 cùng lúc với trang); bị chặn thì chờ lần tương tác đầu tiên ở trên
-    window.addEventListener('dc:intro-done', () => play(), { once: true });
+    window.addEventListener('dc:open', () => play(), { once: true }); // bấm "Mở thiệp" -> phát ngay
+    window.addEventListener('dc:intro-done', () => play(), { once: true }); // không có màn chờ: thử tự phát
   }
   // tab ẩn thì tạm dừng, quay lại thì phát tiếp (nếu đang bật)
   document.addEventListener('visibilitychange', () => {
