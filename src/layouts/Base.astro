@@ -32,6 +32,8 @@ const og = new URL(`${publicPath}${ogImage}`, Astro.site);
     <script is:inline>
       document.documentElement.classList.replace('no-js', 'js');
       try { if (sessionStorage.getItem('dc-seen')) document.documentElement.classList.add('skip-loader'); } catch (e) {}
+      // bên mời (?ben=nha-gai) đặt ngay từ đầu -> thứ tự gia đình, thiệp, lịch đúng ngay lần vẽ đầu
+      try { var bn = new URLSearchParams(location.search).get('ben'); if (bn === 'nha-gai' || bn === 'nu') document.documentElement.dataset.side = 'nu'; else if (bn === 'nha-trai' || bn === 'nam') document.documentElement.dataset.side = 'nam'; } catch (e) {}
     </script>
     <slot name="head" />
   </head>
