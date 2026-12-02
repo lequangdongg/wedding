@@ -13,7 +13,7 @@ const L = wishes.limits;
   data-state={wishes.endpoint ? 'loading' : 'preview'}>
   <div class="wrap ws__wrap">
     <header class="ws__head">
-      <p class="eyebrow">04 / 04 — Sổ lưu bút</p>
+      <p class="eyebrow">04 / 05 — Sổ lưu bút</p>
       <h2 class="ws__title" id="wishes-heading">Gửi đôi lời <span class="script" aria-hidden="true">to the couple</span></h2>
       <p class="ws__lead">Vài dòng của bạn sẽ được Đông &amp; Châu đọc lại vào ngày cưới — và giữ mãi trong cuốn sổ này.</p>
     </header>
@@ -213,9 +213,9 @@ const L = wishes.limits;
   .wf__area { display: block; width: 100%; min-height: calc(var(--lh) * 5); resize: vertical; border: 0; background: transparent; padding: 0 2px; font: 400 21px/var(--lh) var(--f-hand); color: #2A2B2E; }
   .wf__area:focus { outline: none; }
   .wf__ideas-label { font-size: 13px; color: var(--c-graphite); margin-top: 4px; }
-  .wf__ideas { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -20px; padding: 2px 20px 4px; }
-  .wf__ideas::-webkit-scrollbar { display: none; }
-  .wf__idea { flex: none; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 8px; background: var(--c-mist); color: var(--c-ink); font: 400 18px/1.2 var(--f-hand); cursor: pointer; transition: background var(--d-micro), transform var(--d-micro); }
+  /* gợi ý: xuống hàng trên mọi màn hình (không cuộn ngang) */
+  .wf__ideas { flex-wrap: wrap; }
+  .wf__idea { flex: 0 1 auto; max-width: 100%; white-space: normal; text-align: left; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 8px; background: var(--c-mist); color: var(--c-ink); font: 400 18px/1.2 var(--f-hand); cursor: pointer; transition: background var(--d-micro), transform var(--d-micro); }
   .wf__idea:hover { background: var(--c-champagne); transform: translateY(-1px); }
 
   .wf__submit { display: grid; gap: 10px; }
@@ -289,7 +289,6 @@ const L = wishes.limits;
     .ws__stamp { top: -16px; right: -8px; width: 92px; height: 92px; font-size: 9px; }
     .ws__stamp b { font-size: 20px; }
     .wf__row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
-    .wf__ideas { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; }
     .wf__submit { grid-template-columns: auto 1fr; align-items: center; column-gap: 18px; }
     .wf__send { width: auto; }
     .wf__hint { text-align: left; }
