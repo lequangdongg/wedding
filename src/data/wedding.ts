@@ -210,8 +210,9 @@ export const wishes = {
  * rồi điền đường dẫn, vd. qr: '/qr/chu-re.png'. Để null = hiện ô trống chờ ảnh.
  */
 export const gifts = [
-  { who: 'Chú rể', name: '[TÊN CHỦ TÀI KHOẢN]', bank: '[NGÂN HÀNG]', account: '[SỐ TÀI KHOẢN]', qr: null as string | null },
-  { who: 'Cô dâu', name: '[TÊN CHỦ TÀI KHOẢN]', bank: '[NGÂN HÀNG]', account: '[SỐ TÀI KHOẢN]', qr: null as string | null },
+  // account: số dùng để sao chép (không dấu cách); accountShow: cách hiển thị
+  { who: 'Chú rể', name: 'LE QUANG DONG', bank: 'Vietcombank', account: '1017276412', accountShow: '1017 276 412', qr: '/qr/chu-re.png' as string | null },
+  { who: 'Cô dâu', name: 'NGUYEN THI TRANG CHAU', bank: 'TPBank', account: '02415463401', accountShow: '0241 5463 401', qr: '/qr/co-dau.png' as string | null },
 ];
 
 
