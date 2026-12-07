@@ -163,14 +163,24 @@ function heroIntro() {
     const btn = $<HTMLButtonElement>('[data-loader-open]');
     if (!btn) { exit(); return; }
     btn.hidden = false;
-    const hint = $('.loader__hint [data-no-guest]', el); if (hint) hint.textContent = 'Chạm để mở thiệp & nghe nhạc';
+    const hint = $('.loader__hint [data-no-guest]', el); if (hint) hint.hidden = true; // không ghi chú thích, chỉ còn nút
     gsap.from(btn, { y: 16, autoAlpha: 0, duration: 0.6, ease: 'expo.out' });
     btn.focus({ preventScroll: true });
-    btn.addEventListener('click', () => {
-      window.dispatchEvent(new Event('dc:open')); // nhạc nền nghe sự kiện này (ngay trong lần bấm)
+    let opened = false;
+    const open = (byTap: boolean) => {
+      if (opened) return; opened = true;
+      if (byTap) window.dispatchEvent(new Event('dc:open')); // bấm -> nhạc phát ngay trong lần bấm
       btn.disabled = true;
       exit();
-    }, { once: true });
+    };
+    btn.addEventListener('click', () => open(true), { once: true });
+    // tự mở sau N giây (site.autoOpen); vạch dưới nút chạy theo thời gian còn lại
+    const secs = Number(el.dataset.auto) || 0;
+    if (secs > 0) {
+      btn.style.setProperty('--auto', `${secs}s`);
+      btn.classList.add('is-counting');
+      setTimeout(() => open(false), secs * 1000);
+    }
   }
   gsap.ticker.add(loop);
 })();
