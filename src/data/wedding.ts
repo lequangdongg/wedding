@@ -27,6 +27,8 @@ export const site = {
   city: 'Đà Nẵng',
   /** Màn chờ đếm 00→100 (đẹp nhưng làm chậm điểm Lighthouse mobile ~15–20 điểm). false = tắt. */
   preloader: true,
+  /** Màn chờ tự mở thiệp sau bấy nhiêu giây nếu khách chưa bấm "Mở thiệp" (bấm thì nhạc phát ngay; tự mở thì nhạc phát ở lần chạm đầu tiên). */
+  autoOpen: 3,
 };
 
 /**

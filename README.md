@@ -25,6 +25,7 @@ Mọi chữ, giờ, địa điểm, ảnh nằm trong **`src/data/wedding.ts`**.
 | **Nhạc nền** | `media.music` = `'/music/ten-bai.mp3'`, `media.musicTitle` | Chép mp3 (~128 kbps) vào `public/music/`. Nút nhạc góc phải, bật/tắt có fade âm lượng. |
 | **Logo** | `brand.logo` = `'/logo.svg'` | Chưa có thì dùng monogram Đ ⚘ C. `public/favicon.svg` có thể thay bằng logo. |
 | **Sổ lời chúc** | `wishes.endpoint` | Trang tĩnh không tự lưu được → dùng **Google Sheet + Apps Script** (miễn phí, dữ liệu trong Drive của bạn). Sheet đã tạo sẵn; dựng API bằng clasp theo `docs/CODEX_TASK_wishes.md` (giao cho Codex làm), URL `/exec` đặt vào biến môi trường `PUBLIC_WISHES_ENDPOINT`. Chưa điền: chế độ xem thử, lời chúc chỉ lưu trên máy đang xem. Ẩn lời chúc: bỏ tick cột "Hiện" trong Sheet. |
+| **Check-in ảnh** | `Checkin.astro`, `scripts/checkin.ts` | Trong Sổ lưu bút (link thẳng `/#checkin`): chụp ảnh bằng camera / chọn ảnh + viết đôi dòng → lưu vào Google Drive qua cùng web app Apps Script → hiện ở **Góc check-in**. Bật phía máy chủ: `docs/CODEX_TASK_checkin.md`. Ẩn ảnh: bỏ tick cột "Hiện" ở trang tính Check-in. |
 | **Album sau cưới** | `after.albumUrl` (Google Photos/Drive) | Sau 29/12 phần đếm ngược tự đổi thành "Cảm ơn bạn đã đến chung vui" + nút album. |
 | **Livestream** | `after.livestreamUrl`, `after.liveFrom/liveTo` | Trong khung giờ đó hiện nút "Xem trực tiếp"; sau đó thành "Xem lại". |
 | **Ảnh chia sẻ** | `python3 scripts/og.py` | Sinh `public/og-nha-trai.jpg`, `og-nha-gai.jpg` (1200×630) mỗi bên một ảnh + `apple-touch-icon.png`. |

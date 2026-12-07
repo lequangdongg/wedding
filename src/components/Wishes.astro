@@ -7,6 +7,7 @@
  * Phần script cuối file chỉ lo trang trí (đếm ký tự, gợi ý, điền tên từ ?ten=, Xem thêm…), không đụng tới việc gửi.
  */
 import { wishes } from '../data/wedding';
+import Checkin from './Checkin.astro';
 const L = wishes.limits;
 ---
 <section class="ws" id="loi-chuc" aria-labelledby="wishes-heading" data-wishes-endpoint={wishes.endpoint}
@@ -18,8 +19,18 @@ const L = wishes.limits;
       <p class="ws__lead">Vài dòng của bạn sẽ được Đông &amp; Châu đọc lại vào ngày cưới — và giữ mãi trong cuốn sổ này.</p>
     </header>
 
+    <!-- 2 thẻ: Gửi lời chúc | Check-in chụp ảnh -->
+    <div class="ws__tabs" role="tablist" aria-label="Gửi lời chúc hoặc check-in ảnh">
+      <button type="button" role="tab" id="ws-tab-wish" aria-selected="true" aria-controls="ws-panel-wish" data-ws-tab="wish">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5 12 13l9-5.5M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" /></svg>Gửi lời chúc
+      </button>
+      <button type="button" role="tab" id="ws-tab-ck" aria-selected="false" aria-controls="checkin" data-ws-tab="ck" tabindex="-1">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.5-2.5h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13" r="3.5" /></svg>Check-in chụp ảnh
+      </button>
+    </div>
+
     <!-- ============ FORM: trang sổ lưu bút ============ -->
-    <div class="ws__paper">
+    <div class="ws__paper" role="tabpanel" id="ws-panel-wish" aria-labelledby="ws-tab-wish" data-ws-panel="wish">
       <div class="ws__stamp" aria-hidden="true"><span>Đà Nẵng</span><b>Đ♥C</b><span>29·12·2026</span></div>
       <form class="wf" aria-label="Gửi lời chúc" novalidate>
         <p class="wf__to hand" aria-hidden="true">Gửi Đông &amp; Châu,</p>
@@ -78,6 +89,12 @@ const L = wishes.limits;
       </form>
     </div>
 
+    <!-- ============ CHECK-IN ẢNH (link thẳng: /#checkin) ============ -->
+    <div class="ws__paper ws__paper--ck" role="tabpanel" id="checkin" aria-labelledby="ws-tab-ck" data-ws-panel="ck" hidden>
+      <Checkin part="camera" />
+    </div>
+    <Checkin part="wall" />
+
     <!-- ============ BẢNG LỜI CHÚC — đang ẨN theo yêu cầu (cô dâu chú rể đọc trong Google Sheet).
          Giữ nguyên markup vì wishes.ts cần các hook này; bỏ thuộc tính hidden để hiện lại. ============ -->
     <div class="wb" aria-labelledby="wish-board-heading" hidden>
@@ -116,6 +133,30 @@ const L = wishes.limits;
 <script>
   /* Chỉ trang trí — không gửi, không tải dữ liệu */
   import { guestName } from '../scripts/shared';
+
+  /* Thẻ Gửi lời chúc | Check-in ảnh + tải phần check-in khi khách cuộn gần tới */
+  {
+    const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-ws-tab]'));
+    const panels = Array.from(document.querySelectorAll<HTMLElement>('[data-ws-panel]'));
+    let ck: Promise<unknown> | undefined;
+    const loadCk = () => (ck ??= import('../scripts/checkin').then((m) => m.initCheckin()));
+    const show = (name: string, focus = false) => {
+      tabs.forEach((t) => { const on = t.dataset.wsTab === name; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; if (on && focus) t.focus(); });
+      panels.forEach((p) => { p.hidden = p.dataset.wsPanel !== name; });
+      if (name === 'ck') void loadCk();
+    };
+    tabs.forEach((t, i) => {
+      t.addEventListener('click', () => show(t.dataset.wsTab!));
+      t.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        e.preventDefault(); show(tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length].dataset.wsTab!, true);
+      });
+    });
+    if (location.hash === '#checkin') show('ck');
+    window.addEventListener('hashchange', () => { if (location.hash === '#checkin') show('ck'); });
+    const sec = document.getElementById('loi-chuc');
+    if (sec) new IntersectionObserver((es, io) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); void loadCk(); } }, { rootMargin: '600px 0px' }).observe(sec);
+  }
   const sec = document.getElementById('loi-chuc');
   if (sec) {
     const q = <T extends HTMLElement>(s: string) => sec.querySelector<T>(s);
@@ -170,6 +211,16 @@ const L = wishes.limits;
   .ws__title { font-family: var(--f-display); font-size-adjust: var(--fsa-display); font-weight: 400; font-size: var(--t-h2); line-height: 1.16; letter-spacing: -.01em; }
   .ws__title .script { display: block; margin-top: .14em; font-size: .78em; color: var(--c-bordeaux); transform: rotate(-3deg); transform-origin: left; }
   .ws__lead { max-width: 38ch; color: var(--c-graphite); }
+
+  /* ---------- Thẻ chọn: Gửi lời chúc | Check-in ---------- */
+  .ws__tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 999px; background: rgb(23 24 26 / .07); max-width: 520px; }
+  .ws__tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent;
+    color: var(--c-ink); font: 500 14px var(--f-text); cursor: pointer; transition: background var(--d-micro), color var(--d-micro); white-space: nowrap; }
+  .ws__tabs button svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+  .ws__tabs button[aria-selected='true'] { background: var(--c-bordeaux); color: var(--c-porcelain); box-shadow: 0 6px 16px -8px rgb(59 10 16 / .6); }
+  .ws__tabs button:focus-visible { outline: 2px solid var(--c-bordeaux); outline-offset: 2px; }
+  .ws__paper[hidden] { display: none; }
+  @media (max-width: 360px) { .ws__tabs button { font-size: 13px; gap: 6px; padding: 0 8px; } }
 
   /* ---------- Trang giấy chứa form ---------- */
   .ws__paper { position: relative; background: #FBF9F4; border-radius: 4px; padding: 28px 20px 24px;
