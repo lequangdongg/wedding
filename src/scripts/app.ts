@@ -152,36 +152,14 @@ function heroIntro() {
       .to('[data-loader-heart]', { scale: 1.06, duration: 0.3, yoyo: true, repeat: 1, ease: 'power1.inOut' }, 0.15)
       .add(waitOpen);
   };
-  // Khách bấm "Mở thiệp" -> mở màn + phát nhạc (lần chạm này cho phép trình duyệt phát nhạc có tiếng)
+  // Vẽ tim xong -> tự mở thiệp (không cần bấm). Nhạc: thử tự phát, bị chặn thì phát ở lần chạm đầu tiên.
   const exit = () => gsap.timeline()
     .to('[data-loader-heart]', { yPercent: -40, autoAlpha: 0, duration: 0.6, ease: 'power3.in' })
     .to('[data-loader-names] > *, .loader__top, .loader__bottom', { yPercent: -60, duration: 0.6, stagger: 0.04, ease: 'power3.in' }, '<')
     .to(el, { yPercent: -100, duration: 1.2, ease: 'expo.inOut' }, '-=.15')
     .add(heroIntro, '-=.75')
     .add(() => el.remove());
-  function waitOpen() {
-    const btn = $<HTMLButtonElement>('[data-loader-open]');
-    if (!btn) { exit(); return; }
-    btn.hidden = false;
-    const hint = $('.loader__hint [data-no-guest]', el); if (hint) hint.hidden = true; // không ghi chú thích, chỉ còn nút
-    gsap.from(btn, { y: 16, autoAlpha: 0, duration: 0.6, ease: 'expo.out' });
-    btn.focus({ preventScroll: true });
-    let opened = false;
-    const open = (byTap: boolean) => {
-      if (opened) return; opened = true;
-      if (byTap) window.dispatchEvent(new Event('dc:open')); // bấm -> nhạc phát ngay trong lần bấm
-      btn.disabled = true;
-      exit();
-    };
-    btn.addEventListener('click', () => open(true), { once: true });
-    // tự mở sau N giây (site.autoOpen); vạch dưới nút chạy theo thời gian còn lại
-    const secs = Number(el.dataset.auto) || 0;
-    if (secs > 0) {
-      btn.style.setProperty('--auto', `${secs}s`);
-      btn.classList.add('is-counting');
-      setTimeout(() => open(false), secs * 1000);
-    }
-  }
+  function waitOpen() { exit(); }
   gsap.ticker.add(loop);
 })();
 
@@ -303,8 +281,7 @@ $$<HTMLAnchorElement>('a[data-goto]').forEach((a) => a.addEventListener('click',
     };
     ['pointerdown', 'keydown', 'touchend'].forEach((ev) => window.addEventListener(ev, first, { capture: true, passive: true }));
     // thử tự phát sau màn chờ (không tải mp3 cùng lúc với trang); bị chặn thì chờ lần tương tác đầu tiên ở trên
-    window.addEventListener('dc:open', () => play(), { once: true }); // bấm "Mở thiệp" -> phát ngay
-    window.addEventListener('dc:intro-done', () => play(), { once: true }); // không có màn chờ: thử tự phát
+    window.addEventListener('dc:intro-done', () => play(), { once: true }); // mở thiệp xong: thử tự phát
   }
   // tab ẩn thì tạm dừng, quay lại thì phát tiếp (nếu đang bật)
   document.addEventListener('visibilitychange', () => {
