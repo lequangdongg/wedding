@@ -1,9 +1,10 @@
 /**
  * CHECK-IN ẢNH: camera (getUserMedia) hoặc chọn ảnh -> nén (tối đa 1280px, JPEG) + đóng dấu "Đông ♥ Châu · 29·12·2026"
- * -> gửi { type: 'checkin', name, caption, image } tới web app Apps Script (cùng PUBLIC_WISHES_ENDPOINT) -> ảnh lưu Google Drive.
+ * -> gửi { type: 'checkin', name, caption, image } tới web app Apps Script (cùng PUBLIC_WISHES_ENDPOINT).
+ * Bấm ảnh ở Góc check-in -> xem lớn ngay trên trang (lightbox), không chuyển sang trang khác.
  * Góc check-in: GET ?type=checkins, hỏi lại định kỳ để thấy ảnh khách khác vừa đăng; phát sự kiện 'dc:checkins' cho thông báo nổi.
  */
-import { $, $$, guestName } from './shared';
+import { $, $$, guestName, S } from './shared';
 
 export type Checkin = { t: string; name: string; caption: string; id?: string; src: string };
 
@@ -132,7 +133,8 @@ export function initCheckin() {
   const keyOf = (c: Checkin) => c.id || c.t + c.name;
   const card = (c: Checkin, isNew = false) => {
     const li = document.createElement('li'); li.className = 'cp-card' + (isNew ? ' is-new' : '');
-    const a = document.createElement('a'); a.href = c.id ? `https://drive.google.com/file/d/${c.id}/view` : c.src; a.target = '_blank'; a.rel = 'noopener';
+    const a = document.createElement('button'); a.type = 'button'; a.className = 'cp-open'; a.setAttribute('aria-label', `Xem lớn ảnh của ${c.name}`);
+    a.addEventListener('click', () => openLb(items.findIndex((x) => keyOf(x) === keyOf(c))));
     const img = document.createElement('img'); img.loading = 'lazy'; img.decoding = 'async'; img.alt = `Ảnh check-in của ${c.name}`; img.src = c.src;
     // Drive thumbnail lỗi -> thử đường dẫn ảnh dự phòng
     if (c.id) img.addEventListener('error', () => { if (!img.dataset.alt) { img.dataset.alt = '1'; img.src = `https://lh3.googleusercontent.com/d/${c.id}=w1000`; } }, { once: false });
@@ -156,6 +158,54 @@ export function initCheckin() {
     sync();
   };
   more.addEventListener('click', () => { wall.classList.add('is-all'); more.hidden = true; });
+
+  // ---------- Xem ảnh lớn (lightbox) ----------
+  let lb: HTMLDialogElement | null = null, cur = 0, lastFocus: HTMLElement | null = null;
+  const big = (c: Checkin) => (c.id && !c.src.startsWith('data:') ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(c.id)}&sz=w1600` : c.src);
+  function buildLb() {
+    lb = document.createElement('dialog'); lb.className = 'lb'; lb.setAttribute('aria-label', 'Xem ảnh check-in');
+    lb.innerHTML = `<div class="lb__stage"><span class="lb__count"></span><img class="lb__img" alt="" />
+      <button type="button" class="lb__nav lb__nav--prev" aria-label="Ảnh trước">‹</button>
+      <button type="button" class="lb__nav lb__nav--next" aria-label="Ảnh sau">›</button>
+      <button type="button" class="lb__x" aria-label="Đóng">×</button></div>
+      <div class="lb__info"><p class="lb__cap"></p><p class="lb__who"></p></div>`;
+    document.body.append(lb);
+    const d = lb;
+    $('.lb__x', d)!.addEventListener('click', () => d.close());
+    $('.lb__nav--prev', d)!.addEventListener('click', () => go(-1));
+    $('.lb__nav--next', d)!.addEventListener('click', () => go(1));
+    d.addEventListener('click', (e) => { if (e.target === d || (e.target as HTMLElement).classList.contains('lb__stage')) d.close(); });
+    d.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); });
+    d.addEventListener('close', () => { document.documentElement.style.overflow = ''; S.lenis?.start(); lastFocus?.focus({ preventScroll: true }); });
+    // vuốt trái/phải trên điện thoại
+    let x0 = 0;
+    d.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+    d.addEventListener('touchend', (e) => { const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1); }, { passive: true });
+  }
+  function paintLb() {
+    if (!lb) return;
+    const c = items[cur]; if (!c) return;
+    const img = $<HTMLImageElement>('.lb__img', lb)!;
+    img.src = c.src; // ảnh nhỏ hiện ngay, ảnh lớn thay khi tải xong
+    const hi = big(c);
+    if (hi !== c.src) { const pre = new Image(); pre.onload = () => { if (items[cur] === c) img.src = hi; }; pre.src = hi; }
+    img.alt = `Ảnh check-in của ${c.name}`;
+    $('.lb__cap', lb)!.textContent = c.caption;
+    const who = $('.lb__who', lb)!; who.textContent = '— ' + c.name;
+    const tm = document.createElement('time'); tm.dateTime = c.t; tm.textContent = dateFmt.format(new Date(c.t)); who.append(tm);
+    $('.lb__count', lb)!.textContent = `${cur + 1} / ${items.length}`;
+    ($('.lb__nav--prev', lb) as HTMLElement).hidden = items.length < 2;
+    ($('.lb__nav--next', lb) as HTMLElement).hidden = items.length < 2;
+  }
+  function go(step: number) { if (!items.length) return; cur = (cur + step + items.length) % items.length; paintLb(); }
+  function openLb(i: number) {
+    if (i < 0) return;
+    if (!lb) buildLb();
+    lastFocus = document.activeElement as HTMLElement;
+    cur = i; paintLb();
+    document.documentElement.style.overflow = 'hidden'; S.lenis?.stop();
+    lb!.showModal();
+  }
 
   let polls = 0, firstLoad = true;
   async function load() {

@@ -59,7 +59,6 @@ const { part } = Astro.props;
     </div>
   </form>
   <p class="ck__status" data-ck-status role="status"></p>
-  <p class="ck__note">{wishes.endpoint ? 'Ảnh được lưu vào Google Drive của Đông & Châu và hiện cho mọi khách xem.' : 'Bản xem thử: ảnh chỉ hiện trên máy này, chưa được lưu.'}</p>
 </div>}
 
 <!-- GÓC CHECK-IN: ảnh của mọi khách (mới nhất trước) -->
@@ -131,7 +130,6 @@ const { part } = Astro.props;
   .ck[data-state='sent'] .ck__status { background: #E4EEE6; color: #1E4D2B; }
   .ck[data-state='error'] .ck__status { background: #F6E3E0; color: #8A1C1C; }
   .ck[data-state='sending'] .ck__status { background: var(--c-mist); }
-  .ck__note { font-size: 12px; text-align: center; color: var(--c-graphite); }
 
   /* ---------- Góc check-in ---------- */
   .cw { display: grid; gap: 16px; }
@@ -149,7 +147,8 @@ const { part } = Astro.props;
   .cw__grid :global(.cp-card:hover) { rotate: 0deg; transform: translateY(-3px); }
   .cw__grid :global(.cp-card.is-new) { animation: cwNew .9s var(--ease-silk) both; outline: 2px solid var(--c-bordeaux); outline-offset: 3px; }
   @keyframes cwNew { from { transform: translateY(-16px) scale(.94); opacity: 0; } }
-  .cw__grid :global(.cp-card a) { display: block; background: #e8e2d6; min-height: 80px; }
+  .cw__grid :global(.cp-open) { display: block; width: 100%; padding: 0; border: 0; background: #e8e2d6; min-height: 80px; cursor: zoom-in; }
+  .cw__grid :global(.cp-open:focus-visible) { outline: 2px solid var(--c-bordeaux); outline-offset: 3px; }
   .cw__grid :global(.cp-card img) { width: 100%; height: auto; display: block; }
   .cw__grid :global(.cp-cap) { margin-top: 8px; font: 400 16px/1.3 var(--f-hand); color: #2A2B2E; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .cw__grid :global(.cp-who) { margin-top: 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--c-bordeaux); }
@@ -163,4 +162,25 @@ const { part } = Astro.props;
     .ck__stage { aspect-ratio: 4 / 3; max-height: 62vh; }
   }
   @media (prefers-reduced-motion: reduce) { .cw__grid :global(.cp-card.is-new) { animation: none; } .ck__flash.is-on { animation: none; } }
+
+  /* ---------- Xem ảnh lớn (lightbox, tạo bởi checkin.ts) ---------- */
+  :global(.lb) { background: rgb(13 13 14 / .97); width: 100vw; height: 100dvh; max-width: none; max-height: none; overflow: hidden; margin: 0; padding: 0; border: 0; background: rgb(13 13 14 / .94); color: var(--c-porcelain); }
+  :global(.lb::backdrop) { background: rgb(13 13 14 / .6); }
+  :global(.lb[open]) { display: grid; grid-template-rows: minmax(0, 1fr) auto; animation: lbIn .3s ease-out; }
+  @keyframes lbIn { from { opacity: 0; } }
+  :global(.lb__stage) { position: relative; display: grid; place-items: center; min-height: 0; height: 100%; overflow: hidden; padding: 56px 12px 8px; touch-action: pan-y; }
+  :global(.lb__img) { max-width: min(100%, 1200px); max-height: calc(100dvh - 190px); width: auto; height: auto; object-fit: contain; border-radius: 3px; box-shadow: 0 30px 80px -30px rgb(0 0 0 / .8); background: #2a2420; }
+  :global(.lb__info) { padding: 12px 20px max(20px, env(safe-area-inset-bottom)); text-align: center; display: grid; gap: 4px; }
+  :global(.lb__cap) { font: 400 20px/1.35 var(--f-hand); max-width: 40ch; margin: 0 auto; overflow-wrap: anywhere; }
+  :global(.lb__who) { font-size: 13px; font-weight: 600; color: var(--c-champagne); }
+  :global(.lb__who time) { font-weight: 400; opacity: .75; margin-left: 8px; }
+  :global(.lb__x), :global(.lb__nav) { position: absolute; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; border: 0; background: rgb(247 246 242 / .12); color: var(--c-porcelain); cursor: pointer; font-size: 26px; line-height: 1; }
+  :global(.lb__x) { top: 10px; right: 10px; }
+  :global(.lb__nav) { top: 50%; translate: 0 -50%; }
+  :global(.lb__nav--prev) { left: 10px; } :global(.lb__nav--next) { right: 10px; }
+  :global(.lb__nav[hidden]) { display: none; }
+  :global(.lb__x:hover), :global(.lb__nav:hover) { background: rgb(247 246 242 / .24); }
+  :global(.lb__x:focus-visible), :global(.lb__nav:focus-visible) { outline: 2px solid var(--c-champagne); outline-offset: 2px; }
+  :global(.lb__count) { position: absolute; top: 22px; left: 20px; font-size: 12px; letter-spacing: .12em; opacity: .7; }
+  @media (max-width: 600px) { :global(.lb__nav) { top: auto; bottom: 8px; translate: none; width: 44px; height: 44px; } }
 </style>
