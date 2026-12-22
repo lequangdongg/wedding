@@ -24,13 +24,16 @@ function setup() {
   });
 }
 
-/* ====================== CHECK-IN ẢNH ======================
- * Ảnh lưu trong thư mục Google Drive (tạo bởi setupCheckin), mỗi lượt check-in là 1 hàng ở trang tính "Check-in".
- * Bỏ tick cột "Hiện" để ẩn ảnh khỏi trang cưới.
+/* ====================== CHECK-IN ẢNH / VIDEO ======================
+ * Ảnh, video lưu trong thư mục Google Drive (tạo bởi setupCheckin), mỗi lượt check-in là 1 hàng ở trang tính "Check-in".
+ * Video: cột "Ảnh" là link video, "File ID" là ảnh bìa (trang web tự tạo), cột G "Video ID" là file video.
+ * Bỏ tick cột "Hiện" để ẩn khỏi trang cưới.
  */
 const CHECKIN_HEADERS = ['Thời gian', 'Tên', 'Lời nhắn', 'Ảnh', 'File ID', 'Hiện'];
 const CHECKIN_TAB = 'Check-in';
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // ảnh đã được trang web nén (~1280px JPEG), giới hạn 2MB
+const MAX_VIDEO_BYTES = 13 * 1024 * 1024; // video ≤15 giây (trang web đã nén), giới hạn 13MB
+const VIDEO_COL = 7;                      // cột G: Video ID (ngoài 6 cột gốc, để không ảnh hưởng hàng cũ)
 const CACHE_SECONDS = 10;                // gom các lượt hỏi liên tục của khách -> nhẹ cho Apps Script
 
 /** Chạy 1 lần (sau setup) trong trình sửa Apps Script để tạo trang tính "Check-in" + thư mục ảnh trên Drive. */
@@ -42,6 +45,7 @@ function setupCheckin() {
   const sheet = spreadsheet.getSheetByName(CHECKIN_TAB) || spreadsheet.insertSheet(CHECKIN_TAB);
   sheet.getRange(1, 1, 1, CHECKIN_HEADERS.length).setValues([CHECKIN_HEADERS])
     .setBackground('#7a1420').setFontColor('#ffffff').setFontWeight('bold');
+  videoHeader_(sheet);
   sheet.setFrozenRows(1);
   const dataRows = sheet.getMaxRows() - 1;
   sheet.getRange(2, 1, dataRows, 1).setNumberFormat('dd/MM/yyyy HH:mm:ss');
@@ -73,15 +77,19 @@ function getCheckins_() {
   try {
     const sheet = checkinSheet_();
     const lastRow = sheet.getLastRow();
-    const rows = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, CHECKIN_HEADERS.length).getValues() : [];
+    const rows = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, VIDEO_COL).getValues() : [];
     const checkins = rows
       .filter(([t, name, , , fileId, visible]) => t instanceof Date && name && fileId && visible === true)
       .sort((a, b) => b[0] - a[0])
       .slice(0, 60)
-      .map(([t, name, caption, , fileId]) => ({
-        t: t.toISOString(), name: String(name), caption: String(caption), id: String(fileId),
-        src: 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(String(fileId)) + '&sz=w1000',
-      }));
+      .map(([t, name, caption, , fileId, , videoId]) => {
+        const item = {
+          t: t.toISOString(), name: String(name), caption: String(caption), id: String(fileId),
+          src: 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(String(fileId)) + '&sz=w1000',
+        };
+        if (videoId) item.video = String(videoId);
+        return item;
+      });
     return { ok: true, checkins };
   } catch (error) {
     console.error(error);
@@ -110,7 +118,7 @@ function getWishes_() {
 
 function doPost(event) {
   const body = event && event.postData && event.postData.contents;
-  if (!body || body.length > 3000000) return json_({ ok: false, error: 'Dữ liệu gửi không hợp lệ.' });
+  if (!body || body.length > 22000000) return json_({ ok: false, error: 'Dữ liệu gửi không hợp lệ.' });
 
   let data;
   try {
@@ -161,6 +169,14 @@ function postCheckin_(data) {
   let bytes;
   try { bytes = Utilities.base64Decode(m[2]); } catch (e) { return json_({ ok: false, error: 'Ảnh không hợp lệ.' }); }
   if (bytes.length > MAX_IMAGE_BYTES) return json_({ ok: false, error: 'Ảnh quá lớn.' });
+  // video (tuỳ chọn): ảnh ở trên là ảnh bìa
+  let vm = null, vbytes = null;
+  if (typeof data.video === 'string' && data.video) {
+    vm = /^data:(video\/(?:mp4|webm|quicktime|x-m4v|3gpp));base64,([A-Za-z0-9+/=]+)$/.exec(data.video);
+    if (!vm) return json_({ ok: false, error: 'Định dạng video chưa hỗ trợ.' });
+    try { vbytes = Utilities.base64Decode(vm[2]); } catch (e) { return json_({ ok: false, error: 'Video không hợp lệ.' }); }
+    if (vbytes.length > MAX_VIDEO_BYTES) return json_({ ok: false, error: 'Video quá lớn, bạn quay ngắn hơn nhé.' });
+  }
 
   const lock = LockService.getScriptLock();
   try {
@@ -168,10 +184,18 @@ function postCheckin_(data) {
     if (!folderId) throw new Error('Chưa chạy setupCheckin.');
     const ext = m[1] === 'image/png' ? 'png' : m[1] === 'image/webp' ? 'webp' : 'jpg';
     const stamp = Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'yyyyMMdd-HHmmss');
-    const file = DriveApp.getFolderById(folderId)
-      .createFile(Utilities.newBlob(bytes, m[1], stamp + '-' + name.replace(/[^\p{L}\p{N} ]/gu, '').slice(0, 40) + '.' + ext));
+    const base = stamp + '-' + name.replace(/[^\p{L}\p{N} ]/gu, '').slice(0, 40);
+    const folder = DriveApp.getFolderById(folderId);
+    const file = folder.createFile(Utilities.newBlob(bytes, m[1], base + (vm ? '-bia.' : '.') + ext));
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); // để trang cưới hiện được ảnh
     file.setDescription(caption);
+    let vfile = null;
+    if (vm) {
+      const vext = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/x-m4v': 'm4v', 'video/3gpp': '3gp' }[vm[1]];
+      vfile = folder.createFile(Utilities.newBlob(vbytes, vm[1], base + '.' + vext));
+      vfile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      vfile.setDescription(caption);
+    }
 
     lock.waitLock(10000);
     const sheet = checkinSheet_();
@@ -180,20 +204,28 @@ function postCheckin_(data) {
     sheet.getRange(row, 6).setDataValidation(checkboxRule_());
     sheet.getRange(row, 1).setNumberFormat('dd/MM/yyyy HH:mm:ss');
     const t = new Date();
-    sheet.getRange(row, 1, 1, CHECKIN_HEADERS.length)
-      .setValues([[t, literal_(name), literal_(caption), file.getUrl(), file.getId(), true]]);
+    sheet.getRange(row, 1, 1, VIDEO_COL)
+      .setValues([[t, literal_(name), literal_(caption), (vfile || file).getUrl(), file.getId(), true, vfile ? vfile.getId() : '']]);
+    if (vfile) videoHeader_(sheet);
     SpreadsheetApp.flush();
     CacheService.getScriptCache().remove('get:checkins');
-    return json_({ ok: true, checkin: {
+    const out = {
       t: t.toISOString(), name, caption, id: file.getId(),
       src: 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(file.getId()) + '&sz=w1000',
-    } });
+    };
+    if (vfile) out.video = vfile.getId();
+    return json_({ ok: true, checkin: out });
   } catch (error) {
     console.error(error);
-    return json_({ ok: false, error: 'Không thể lưu ảnh lúc này.' });
+    return json_({ ok: false, error: 'Không thể lưu lúc này, bạn thử lại nhé.' });
   } finally {
     if (lock.hasLock()) lock.releaseLock();
   }
+}
+
+function videoHeader_(sheet) {
+  const cell = sheet.getRange(1, VIDEO_COL);
+  if (cell.getValue() !== 'Video ID') cell.setValue('Video ID').setBackground('#7a1420').setFontColor('#ffffff').setFontWeight('bold');
 }
 
 function checkinSheet_() {

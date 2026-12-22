@@ -1,14 +1,31 @@
 /**
- * CHECK-IN ẢNH: camera (getUserMedia) hoặc chọn ảnh -> nén (tối đa 1280px, JPEG) + đóng dấu "Đông ♥ Châu" ở góc trái
- * -> gửi { type: 'checkin', name, caption, image } tới web app Apps Script (cùng PUBLIC_WISHES_ENDPOINT).
+ * CHECK-IN ẢNH / VIDEO
+ * - Ảnh: camera (getUserMedia) hoặc chọn ảnh -> nén (tối đa 1280px, JPEG) + đóng dấu "Đông ♥ Châu" ở góc trái.
+ * - Video: quay tối đa 15 giây (MediaRecorder, ưu tiên MP4) hoặc chọn video có sẵn (nặng/dài quá -> nén lại 720p, tối đa 20 giây);
+ *   kèm 1 ảnh bìa (khung hình đầu, có dấu) để Góc check-in hiện ngay.
+ * -> gửi { type: 'checkin', name, caption, image, video? } tới web app Apps Script (cùng PUBLIC_WISHES_ENDPOINT).
+ *   Video được phát trực tiếp từ Drive; trình duyệt không phát được -> dùng trình phát của Google Drive.
  * Bấm ảnh ở Góc check-in -> xem lớn ngay trên trang (lightbox), không chuyển sang trang khác.
  * Góc check-in: GET ?type=checkins, hỏi lại định kỳ để thấy ảnh khách khác vừa đăng; phát sự kiện 'dc:checkins' cho thông báo nổi.
  */
 import { $, $$, guestName, S } from './shared';
 
-export type Checkin = { t: string; name: string; caption: string; id?: string; src: string };
+export type Checkin = { t: string; name: string; caption: string; id?: string; src: string; video?: string; vsrc?: string };
 
 const MAX_SIDE = 1280;
+const REC_MAX = 15;                  // giây quay tối đa
+const CLIP_MAX = 20;                 // video chọn từ máy: dài hơn -> lấy 20 giây đầu
+const VIDEO_MAX_BYTES = 12 * 1024 * 1024; // giới hạn gửi lên Apps Script (base64 ~16MB)
+const driveVideo = (id: string) => `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}`;
+const drivePlayer = (id: string) => `https://drive.google.com/file/d/${encodeURIComponent(id)}/preview`;
+const recMime = () => {
+  if (typeof MediaRecorder === 'undefined') return '';
+  return ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+    .find((t) => MediaRecorder.isTypeSupported(t)) ?? '';
+};
+const toDataUrl = (b: Blob) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(b); });
+const isVideo = (c: Checkin) => !!(c.video || c.vsrc);
+const mmss = (s: number) => `00:${String(Math.min(59, Math.floor(s))).padStart(2, '0')}`;
 const POLL = 30000, MAX_POLLS = 40;
 const dateFmt = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
 
@@ -35,6 +52,12 @@ export function initCheckin() {
     // Drive thumbnail lỗi -> thử đường dẫn ảnh dự phòng
     if (c.id) img.addEventListener('error', () => { if (!img.dataset.alt) { img.dataset.alt = '1'; img.src = `https://lh3.googleusercontent.com/d/${c.id}=w1000`; } }, { once: false });
     a.append(img);
+    if (isVideo(c)) {
+      a.setAttribute('aria-label', `Xem video của ${c.name}`);
+      const play = document.createElement('span'); play.className = 'cp-play';
+      const tag = document.createElement('span'); tag.className = 'cp-vtag'; tag.textContent = 'Video';
+      a.append(play, tag);
+    }
     const cap = document.createElement('p'); cap.className = 'cp-cap'; cap.textContent = c.caption;
     const who = document.createElement('p'); who.className = 'cp-who'; who.textContent = '— ' + c.name;
     const tm = document.createElement('time'); tm.dateTime = c.t; tm.textContent = dateFmt.format(new Date(c.t)); who.append(tm);
@@ -42,7 +65,8 @@ export function initCheckin() {
     return li;
   };
   const sync = () => {
-    total.textContent = items.length ? `${items.length} ảnh` : '';
+    const nv = items.filter(isVideo).length, np = items.length - nv;
+    total.textContent = [np && `${np} ảnh`, nv && `${nv} video`].filter(Boolean).join(' · ');
     wallEmpty.hidden = items.length > 0;
     more.hidden = items.length <= 8 || wall.classList.contains('is-all');
     window.dispatchEvent(new CustomEvent('dc:checkins', { detail: items.slice(0, 15) }));
@@ -61,6 +85,8 @@ export function initCheckin() {
   function buildLb() {
     lb = document.createElement('dialog'); lb.className = 'lb'; lb.setAttribute('aria-label', 'Xem ảnh check-in');
     lb.innerHTML = `<div class="lb__stage"><span class="lb__count"></span><img class="lb__img" alt="" />
+      <video class="lb__vid" controls playsinline preload="metadata" hidden></video>
+      <iframe class="lb__ifr" title="Video check-in" allow="autoplay; fullscreen" allowfullscreen hidden></iframe>
       <button type="button" class="lb__nav lb__nav--prev" aria-label="Ảnh trước">‹</button>
       <button type="button" class="lb__nav lb__nav--next" aria-label="Ảnh sau">›</button>
       <button type="button" class="lb__x" aria-label="Đóng">×</button></div>
@@ -72,19 +98,42 @@ export function initCheckin() {
     $('.lb__nav--next', d)!.addEventListener('click', () => go(1));
     d.addEventListener('click', (e) => { if (e.target === d || (e.target as HTMLElement).classList.contains('lb__stage')) d.close(); });
     d.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); });
-    d.addEventListener('close', () => { document.documentElement.style.overflow = ''; S.lenis?.start(); lastFocus?.focus({ preventScroll: true }); });
+    d.addEventListener('close', () => { stopVid(); document.documentElement.style.overflow = ''; S.lenis?.start(); lastFocus?.focus({ preventScroll: true }); });
     // vuốt trái/phải trên điện thoại
     let x0 = 0;
     d.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
-    d.addEventListener('touchend', (e) => { const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1); }, { passive: true });
+    d.addEventListener('touchend', (e) => { if ((e.target as Element).closest?.('.lb__vid, .lb__ifr')) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1); }, { passive: true });
+  }
+  let vidTimer = 0;
+  function stopVid() {
+    if (!lb) return;
+    clearTimeout(vidTimer);
+    const v = $<HTMLVideoElement>('.lb__vid', lb)!, f = $<HTMLIFrameElement>('.lb__ifr', lb)!;
+    v.pause(); v.removeAttribute('src'); v.removeAttribute('poster'); v.load(); v.hidden = true; v.onerror = v.onloadeddata = null;
+    f.removeAttribute('src'); f.hidden = true;
   }
   function paintLb() {
     if (!lb) return;
     const c = items[cur]; if (!c) return;
     const img = $<HTMLImageElement>('.lb__img', lb)!;
-    img.src = c.src; // ảnh nhỏ hiện ngay, ảnh lớn thay khi tải xong
-    const hi = big(c);
-    if (hi !== c.src) { const pre = new Image(); pre.onload = () => { if (items[cur] === c) img.src = hi; }; pre.src = hi; }
+    stopVid();
+    if (isVideo(c)) {
+      // video: phát thẳng file trên Drive; lỗi / quá 10 giây chưa có hình -> trình phát Google Drive
+      img.hidden = true;
+      const v = $<HTMLVideoElement>('.lb__vid', lb)!, f = $<HTMLIFrameElement>('.lb__ifr', lb)!;
+      const fallback = () => { if (items[cur] !== c || !c.video) return; clearTimeout(vidTimer); v.pause(); v.hidden = true; f.src = drivePlayer(c.video); f.hidden = false; };
+      v.poster = c.src; v.hidden = false;
+      v.onerror = fallback;
+      v.onloadeddata = () => clearTimeout(vidTimer);
+      v.src = c.vsrc || driveVideo(c.video!);
+      if (!c.vsrc) vidTimer = window.setTimeout(() => { if (v.readyState < 2) fallback(); }, 10000);
+      v.play().catch(() => {});
+    } else {
+      img.hidden = false;
+      img.src = c.src; // ảnh nhỏ hiện ngay, ảnh lớn thay khi tải xong
+      const hi = big(c);
+      if (hi !== c.src) { const pre = new Image(); pre.onload = () => { if (items[cur] === c) img.src = hi; }; pre.src = hi; }
+    }
     img.alt = `Ảnh check-in của ${c.name}`;
     $('.lb__cap', lb)!.textContent = c.caption;
     const who = $('.lb__who', lb)!; who.textContent = '— ' + c.name;
@@ -121,57 +170,90 @@ export function initCheckin() {
 
 
   if (!root) return;
-  // ================= KHUNG CHỤP =================
-  const video = $<HTMLVideoElement>('[data-ck-video]', root)!;
-  const shot = $<HTMLImageElement>('[data-ck-shot]', root)!;
-  const empty = $('[data-ck-empty]', root)!;
-  const flash = $('[data-ck-flash]', root)!;
-  const bars = $$<HTMLElement>('[data-ck-bar]', root);
-  const form = $<HTMLFormElement>('[data-ck-form]', root)!;
-  const nameEl = $<HTMLInputElement>('[data-ck-name]', root)!;
-  const capEl = $<HTMLTextAreaElement>('[data-ck-caption]', root)!;
-  const count = $('[data-ck-count]', root)!;
-  const status = $('[data-ck-status]', root)!;
-  const send = $<HTMLButtonElement>('[data-ck-send]', root)!;
-  const fileEl = $<HTMLInputElement>('[data-ck-file]', root)!;
+  // ================= KHUNG CHỤP / QUAY =================
+  const cam: HTMLElement = root;
+  const video = $<HTMLVideoElement>('[data-ck-video]', cam)!;
+  const shot = $<HTMLImageElement>('[data-ck-shot]', cam)!;
+  const clip = $<HTMLVideoElement>('[data-ck-clip]', cam)!;
+  const empty = $('[data-ck-empty]', cam)!;
+  const flash = $('[data-ck-flash]', cam)!;
+  const recBox = $('[data-ck-rec]', cam)!;
+  const recTime = $('[data-ck-rec-time]', cam)!;
+  const recBar = $('[data-ck-rec-bar]', cam)!;
+  const busy = $('[data-ck-busy]', cam)!;
+  const busyText = $('[data-ck-busy-text]', cam)!;
+  const bars = $$<HTMLElement>('[data-ck-bar]', cam);
+  const modes = $$<HTMLButtonElement>('[data-ck-mode]', cam);
+  const snapBtn = $<HTMLButtonElement>('[data-ck-snap]', cam)!;
+  const form = $<HTMLFormElement>('[data-ck-form]', cam)!;
+  const nameEl = $<HTMLInputElement>('[data-ck-name]', cam)!;
+  const capEl = $<HTMLTextAreaElement>('[data-ck-caption]', cam)!;
+  const count = $('[data-ck-count]', cam)!;
+  const status = $('[data-ck-status]', cam)!;
+  const send = $<HTMLButtonElement>('[data-ck-send]', cam)!;
+  const fileEl = $<HTMLInputElement>('[data-ck-file]', cam)!;
 
   const guest = guestName();
   if (guest) nameEl.value = guest;
   capEl.addEventListener('input', () => { count.textContent = String(capEl.value.length); });
 
+  let mode: 'photo' | 'video' = 'photo';
   let stream: MediaStream | null = null;
   let facing: 'user' | 'environment' = 'user';
-  let image = ''; // dataURL JPEG đã nén
+  let image = '';                 // ảnh (hoặc ảnh bìa video): dataURL JPEG đã nén
+  let clipBlob: Blob | null = null; // video đã quay / đã chọn
+  let clipUrl = '';
+  let rec: MediaRecorder | null = null, recT0 = 0, recRaf = 0, recCancelled = false;
 
   const setBar = (state: 'idle' | 'live' | 'none') => bars.forEach((b) => { b.hidden = b.dataset.ckBar !== state; });
-  const say = (msg: string, state = '') => { status.textContent = msg; root.dataset.state = state; };
+  const say = (msg: string, state = '') => { status.textContent = msg; cam.dataset.state = state; };
+  const setBusy = (msg = '') => { busy.hidden = !msg; busyText.textContent = msg; modes.forEach((m) => { m.disabled = !!msg; }); };
   const stop = () => { stream?.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; video.hidden = true; };
+  const dropClip = () => { clip.pause(); clip.removeAttribute('src'); clip.load(); clip.hidden = true; clipBlob = null; /* giữ clipUrl: Góc check-in có thể đang dùng */ };
+  const stopRec = (cancel: boolean) => { if (rec && rec.state !== 'inactive') { recCancelled = cancel; rec.stop(); } };
   const reset = () => {
-    stop(); image = ''; shot.hidden = true; shot.removeAttribute('src'); empty.hidden = false;
+    stopRec(true); stop(); image = ''; dropClip(); setBusy('');
+    shot.hidden = true; shot.removeAttribute('src'); empty.hidden = false;
     form.hidden = true; setBar('idle');
   };
+  function setMode(m: 'photo' | 'video') {
+    if (m === mode) return;
+    const live = !!stream;
+    reset(); say('');
+    mode = m; cam.dataset.mode = m;
+    modes.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.ckMode === m)));
+    fileEl.accept = m === 'video' ? 'video/*' : 'image/*';
+    snapBtn.setAttribute('aria-label', m === 'video' ? 'Bắt đầu quay' : 'Chụp ảnh');
+    if (live) void openCamera();
+  }
+  modes.forEach((b) => b.addEventListener('click', () => setMode(b.dataset.ckMode as 'photo' | 'video')));
 
   // ---------- camera ----------
+  function pickFile() { fileEl.setAttribute('capture', facing); fileEl.click(); fileEl.removeAttribute('capture'); }
   async function openCamera() {
     say('');
-    if (!navigator.mediaDevices?.getUserMedia) { fileEl.setAttribute('capture', 'user'); fileEl.click(); return; }
+    if (!navigator.mediaDevices?.getUserMedia || (mode === 'video' && !recMime())) { pickFile(); return; }
     try {
       stop();
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1920 } }, audio: false });
+      const v = mode === 'video'
+        ? { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 1280 }, frameRate: { ideal: 30, max: 30 } }
+        : { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1920 } };
+      stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: mode === 'video' })
+        .catch((err) => (mode === 'video' ? navigator.mediaDevices.getUserMedia({ video: v, audio: false }) : Promise.reject(err))); // không cho micro -> quay không tiếng
       video.srcObject = stream;
       video.classList.toggle('is-front', facing === 'user');
-      video.hidden = false; empty.hidden = true; shot.hidden = true; form.hidden = true;
+      video.hidden = false; empty.hidden = true; shot.hidden = true; dropClip(); form.hidden = true;
       await video.play().catch(() => {});
       setBar('live');
     } catch {
-      // bị từ chối quyền camera / không có camera -> dùng ô chọn ảnh (điện thoại sẽ mở camera của máy)
-      say('Không mở được camera. Bạn có thể chọn ảnh có sẵn hoặc chụp bằng camera của máy.', 'error');
-      fileEl.setAttribute('capture', 'user'); fileEl.click(); fileEl.removeAttribute('capture');
+      // bị từ chối quyền camera / không có camera -> dùng ô chọn file (điện thoại sẽ mở camera của máy)
+      say(`Không mở được camera. Bạn có thể chọn ${mode === 'video' ? 'video' : 'ảnh'} có sẵn hoặc dùng camera của máy.`, 'error');
+      pickFile();
     }
   }
 
-  function draw(src: CanvasImageSource, w: number, h: number) {
-    const k = Math.min(1, MAX_SIDE / Math.max(w, h));
+  function draw(src: CanvasImageSource, w: number, h: number, maxSide = MAX_SIDE) {
+    const k = Math.min(1, maxSide / Math.max(w, h));
     const cw = Math.round(w * k), ch = Math.round(h * k);
     const c = document.createElement('canvas'); c.width = cw; c.height = ch;
     const g = c.getContext('2d')!;
@@ -189,19 +271,151 @@ export function initCheckin() {
     while (out.length > 1_900_000 && q > 0.5) { q -= 0.08; out = c.toDataURL('image/jpeg', q); }
     return out;
   }
+  /** ảnh bìa khi không lấy được khung hình (máy không giải mã được video, vd. HEVC) */
+  function plainPoster() {
+    const c = document.createElement('canvas'); c.width = 720; c.height = 900;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(360, 330, 40, 360, 420, 620); grad.addColorStop(0, '#5a1520'); grad.addColorStop(1, '#1d0a0d');
+    g.fillStyle = grad; g.fillRect(0, 0, 720, 900);
+    g.fillStyle = 'rgba(234,217,185,.95)'; g.textAlign = 'center';
+    g.font = `500 64px 'Cormorant Garamond', Georgia, serif`; g.fillText('Đông ♥ Châu', 360, 470);
+    g.font = `500 22px 'Be Vietnam Pro', sans-serif`; g.fillText('V I D E O   C H E C K - I N', 360, 530);
+    return c.toDataURL('image/jpeg', 0.85);
+  }
   function showShot(dataUrl: string) {
     image = dataUrl; shot.src = dataUrl; shot.hidden = false; empty.hidden = true; video.hidden = true;
     stop(); setBar('none'); form.hidden = false;
     flash.classList.remove('is-on'); void flash.offsetWidth; flash.classList.add('is-on');
     (nameEl.value ? capEl : nameEl).focus({ preventScroll: true });
   }
+  function showClip(blob: Blob, poster: string) {
+    clipBlob = blob; image = poster;
+    clipUrl = URL.createObjectURL(blob);
+    clip.src = clipUrl; clip.poster = poster; clip.hidden = false;
+    empty.hidden = true; shot.hidden = true; video.hidden = true;
+    stop(); setBusy(''); setBar('none'); form.hidden = false;
+    clip.muted = false; clip.play().catch(() => { clip.muted = true; clip.play().catch(() => {}); });
+    (nameEl.value ? capEl : nameEl).focus({ preventScroll: true });
+  }
   function snap() {
+    if (mode === 'video') { if (rec) stopRec(false); else startRec(); return; }
     const w = video.videoWidth, h = video.videoHeight;
     if (!w || !h) return;
     showShot(draw(video, w, h));
   }
+
+  // ---------- quay video ----------
+  function startRec() {
+    if (!stream) return;
+    const mime = recMime();
+    const w = video.videoWidth, h = video.videoHeight;
+    const poster = w && h ? draw(video, w, h, 900) : '';
+    const chunks: Blob[] = [];
+    try {
+      rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2_500_000, audioBitsPerSecond: 96_000 });
+    } catch { rec = new MediaRecorder(stream); }
+    recCancelled = false;
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    rec.onstop = () => {
+      cancelAnimationFrame(recRaf); cam.classList.remove('is-rec'); recBox.hidden = true; recBar.hidden = true;
+      modes.forEach((m) => { m.disabled = false; });
+      const type = (rec?.mimeType || mime || 'video/webm').split(';')[0];
+      rec = null;
+      if (recCancelled || !chunks.length) return;
+      const blob = new Blob(chunks, { type });
+      if (blob.size > VIDEO_MAX_BYTES) { say('Video nặng quá, bạn quay ngắn hơn chút nhé.', 'error'); reset(); return; }
+      showClip(blob, poster || plainPoster());
+    };
+    rec.start(500);
+    recT0 = performance.now();
+    cam.classList.add('is-rec'); recBox.hidden = false; recBar.hidden = false; say('');
+    modes.forEach((m) => { m.disabled = true; });
+    snapBtn.setAttribute('aria-label', 'Dừng quay');
+    const tick = () => {
+      const s = (performance.now() - recT0) / 1000;
+      recTime.textContent = mmss(s); recBar.style.transform = `scaleX(${Math.min(1, s / REC_MAX)})`;
+      if (s >= REC_MAX) { stopRec(false); return; }
+      recRaf = requestAnimationFrame(tick);
+    };
+    tick();
+  }
+
+  // ---------- video chọn từ máy ----------
+  function loadVideo(url: string, muted: boolean) {
+    return new Promise<HTMLVideoElement>((ok, no) => {
+      const v = document.createElement('video');
+      v.playsInline = true; v.muted = muted; v.preload = 'auto'; v.src = url;
+      v.onloadeddata = () => ok(v); v.onerror = () => no(new Error('decode'));
+      setTimeout(() => no(new Error('timeout')), 15000);
+    });
+  }
+  async function frameOf(v: HTMLVideoElement, t: number) {
+    await new Promise<void>((ok) => { v.onseeked = () => ok(); v.currentTime = t; setTimeout(ok, 3000); });
+    return v.videoWidth ? draw(v, v.videoWidth, v.videoHeight, 900) : '';
+  }
+  /** nén lại 720p (phát + ghi qua canvas, mất đúng bằng thời lượng video), tối đa CLIP_MAX giây */
+  async function compress(url: string, dur: number): Promise<Blob | null> {
+    const mime = recMime();
+    if (!mime || !('captureStream' in HTMLCanvasElement.prototype)) return null;
+    const v = await loadVideo(url, false);
+    const k = Math.min(1, 720 / Math.max(v.videoWidth, v.videoHeight));
+    const c = document.createElement('canvas'); c.width = Math.round(v.videoWidth * k / 2) * 2; c.height = Math.round(v.videoHeight * k / 2) * 2;
+    const g = c.getContext('2d')!;
+    const out = c.captureStream(30);
+    try { // tiếng: video -> WebAudio -> luồng ghi (không phát ra loa)
+      const ac = new AudioContext(); await ac.resume();
+      const dst = ac.createMediaStreamDestination(); ac.createMediaElementSource(v).connect(dst);
+      dst.stream.getAudioTracks().forEach((t) => out.addTrack(t));
+    } catch { /* không lấy được tiếng -> video không tiếng */ }
+    const r = new MediaRecorder(out, { mimeType: mime, videoBitsPerSecond: 2_000_000, audioBitsPerSecond: 96_000 });
+    const chunks: Blob[] = [];
+    r.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    const end = Math.min(dur, CLIP_MAX);
+    const done = new Promise<void>((ok) => { r.onstop = () => ok(); });
+    let raf = 0;
+    const paint = () => {
+      g.drawImage(v, 0, 0, c.width, c.height);
+      busyText.textContent = `Đang nén video… ${Math.min(99, Math.round((v.currentTime / end) * 100))}%`;
+      if (v.currentTime >= end || v.ended) { cancelAnimationFrame(raf); v.pause(); if (r.state !== 'inactive') r.stop(); return; }
+      raf = requestAnimationFrame(paint);
+    };
+    v.currentTime = 0;
+    try { await v.play(); } catch { v.muted = true; await v.play(); }
+    r.start(500); paint();
+    v.onended = () => { if (r.state !== 'inactive') r.stop(); };
+    await done;
+    const type = (r.mimeType || mime).split(';')[0];
+    return new Blob(chunks, { type });
+  }
+  async function fromVideo(f: File) {
+    say(''); setBar('none'); empty.hidden = true; setBusy('Đang mở video…');
+    const url = URL.createObjectURL(f);
+    try {
+      let v: HTMLVideoElement | null = null;
+      try { v = await loadVideo(url, true); } catch { v = null; }
+      const dur = v && isFinite(v.duration) ? v.duration : 0;
+      const poster = (v && await frameOf(v, Math.min(0.5, dur / 2)).catch(() => '')) || plainPoster();
+      let blob: Blob = f;
+      if (f.size > VIDEO_MAX_BYTES || dur > CLIP_MAX + 0.5) {
+        if (!v) throw new Error('Máy không đọc được video này để nén. Bạn quay trực tiếp trên trang nhé.');
+        setBusy(dur > CLIP_MAX + 0.5 ? `Video dài hơn ${CLIP_MAX} giây — lấy ${CLIP_MAX} giây đầu…` : 'Đang nén video…');
+        const small = await compress(url, dur);
+        if (!small || !small.size) throw new Error('Video nặng quá. Bạn quay trực tiếp trên trang (tối đa 15 giây) nhé.');
+        if (small.size > VIDEO_MAX_BYTES) throw new Error('Video vẫn còn nặng. Bạn chọn đoạn ngắn hơn nhé.');
+        blob = small;
+      }
+      showClip(blob, poster);
+    } catch (err) {
+      setBusy(''); reset();
+      say(err instanceof Error && err.message.length > 12 ? err.message : 'Không đọc được video này.', 'error');
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
   async function fromFile(f: File) {
-    if (!f.type.startsWith('image/')) { say('Hãy chọn một tấm ảnh.', 'error'); return; }
+    if (f.type.startsWith('video/')) { if (mode !== 'video') setMode('video'); void fromVideo(f); return; }
+    if (!f.type.startsWith('image/')) { say('Hãy chọn một tấm ảnh hoặc video.', 'error'); return; }
+    if (mode !== 'photo') setMode('photo');
     try {
       const bmp = await createImageBitmap(f, { imageOrientation: 'from-image' } as ImageBitmapOptions);
       showShot(draw(bmp, bmp.width, bmp.height));
@@ -214,44 +428,58 @@ export function initCheckin() {
     }
   }
 
-  $('[data-ck-open]', root)!.addEventListener('click', openCamera);
-  $('[data-ck-snap]', root)!.addEventListener('click', snap);
-  $('[data-ck-cancel]', root)!.addEventListener('click', reset);
-  $('[data-ck-flip]', root)!.addEventListener('click', () => { facing = facing === 'user' ? 'environment' : 'user'; openCamera(); });
-  $('[data-ck-retake]', root)!.addEventListener('click', () => { reset(); say(''); });
-  fileEl.addEventListener('change', () => { const f = fileEl.files?.[0]; if (f) fromFile(f); fileEl.value = ''; });
-  // rời khỏi mục -> tắt camera
-  new IntersectionObserver(([e]) => { if (!e.isIntersecting && stream) reset(); }).observe(root);
+  $('[data-ck-open]', cam)!.addEventListener('click', openCamera);
+  snapBtn.addEventListener('click', snap);
+  $('[data-ck-cancel]', cam)!.addEventListener('click', reset);
+  $('[data-ck-flip]', cam)!.addEventListener('click', () => { if (rec) return; facing = facing === 'user' ? 'environment' : 'user'; openCamera(); });
+  $('[data-ck-retake]', cam)!.addEventListener('click', () => { const again = mode === 'video'; reset(); say(''); if (again && recMime()) void openCamera(); });
+  fileEl.addEventListener('change', () => { const f = fileEl.files?.[0]; if (f) void fromFile(f); fileEl.value = ''; });
+  // rời khỏi khung / ẩn trang -> tắt camera
+  new IntersectionObserver(([e]) => { if (!e.isIntersecting && stream && !rec) reset(); }).observe(cam);
   document.addEventListener('visibilitychange', () => { if (document.hidden && stream) reset(); });
 
-  // ---------- đăng ảnh ----------
+  // ---------- gửi lên (XHR để có % tải lên) ----------
+  function post(body: string, onProgress: (p: number) => void) {
+    return new Promise<{ ok?: boolean; error?: string; checkin?: { id?: string; video?: string; t?: string } }>((ok, no) => {
+      const x = new XMLHttpRequest();
+      x.open('POST', endpoint); x.setRequestHeader('Content-Type', 'text/plain;charset=utf-8');
+      x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+      x.onload = () => { try { ok(JSON.parse(x.responseText)); } catch { no(new Error('bad')); } };
+      x.onerror = x.ontimeout = () => no(new Error('net'));
+      x.timeout = 180000;
+      x.send(body);
+    });
+  }
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (send.disabled) return;
     const name = nameEl.value.replace(/\s+/g, ' ').trim();
     const caption = capEl.value.trim();
-    if (!image) { say('Hãy chụp hoặc chọn một tấm ảnh.', 'error'); return; }
+    const isVid = mode === 'video' && !!clipBlob;
+    if (!image) { say(mode === 'video' ? 'Hãy quay hoặc chọn một video.' : 'Hãy chụp hoặc chọn một tấm ảnh.', 'error'); return; }
     if (!name) { say('Bạn điền tên nhé.', 'error'); nameEl.focus(); return; }
-    send.disabled = true; root.classList.add('is-sending'); say('Đang đăng ảnh…', 'sending');
-    const local: Checkin = { t: new Date().toISOString(), name, caption, src: image };
+    const what = isVid ? 'video' : 'ảnh';
+    send.disabled = true; cam.classList.add('is-sending'); say(`Đang đăng ${what}…`, 'sending');
+    const local: Checkin = { t: new Date().toISOString(), name, caption, src: image, ...(isVid ? { vsrc: clipUrl, video: '' } : {}) };
     try {
       if (endpoint) {
-        const r = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ type: 'checkin', name, caption, image }), credentials: 'omit' });
-        const j = await r.json();
-        if (!j?.ok) { say(j?.error || 'Chưa đăng được ảnh. Vui lòng thử lại.', 'error'); return; }
-        // hiện ngay bằng ảnh trên máy (Drive cần vài giây để có ảnh thu nhỏ)
-        add([{ ...local, id: j.checkin?.id, t: j.checkin?.t || local.t }].map((c) => ({ ...c, src: image })), true);
+        const payload: Record<string, string> = { type: 'checkin', name, caption, image };
+        if (isVid) payload.video = await toDataUrl(clipBlob!);
+        const j = await post(JSON.stringify(payload), (p) => { if (isVid) say(`Đang tải video lên… ${Math.round(p * 100)}%`, 'sending'); });
+        if (!j?.ok) { say(j?.error || `Chưa đăng được ${what}. Vui lòng thử lại.`, 'error'); return; }
+        // hiện ngay bằng ảnh / video trên máy (Drive cần vài giây để có ảnh thu nhỏ)
+        add([{ ...local, id: j.checkin?.id, t: j.checkin?.t || local.t, ...(isVid ? { video: j.checkin?.video || '' } : {}) }], true);
       } else {
         add([local], true);
       }
       capEl.value = ''; count.textContent = '0';
-      reset();
-      say(endpoint ? 'Đã đăng ảnh check-in. Cảm ơn bạn!' : 'Đã thêm ảnh xem thử (chưa lưu).', 'sent');
+      clipUrl = ''; reset();
+      say(endpoint ? `Đã đăng ${what} check-in. Cảm ơn bạn!` : `Đã thêm ${what} xem thử (chưa lưu).`, 'sent');
       wall.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch {
-      say('Chưa xác nhận được việc đăng ảnh. Hãy kiểm tra Góc check-in trước khi đăng lại.', 'error');
+      say(`Chưa xác nhận được việc đăng ${what}. Hãy kiểm tra Góc check-in trước khi đăng lại.`, 'error');
     } finally {
-      send.disabled = false; root.classList.remove('is-sending');
+      send.disabled = false; cam.classList.remove('is-sending');
     }
   });
 }

@@ -6,7 +6,7 @@
  */
 import { $, reduced, S } from './shared';
 
-type W = { t: string; name: string; message: string; kind?: 'wish' | 'checkin'; src?: string };
+type W = { t: string; name: string; message: string; kind?: 'wish' | 'checkin'; src?: string; vid?: boolean };
 const KEY = 'dc-ticker-off';
 const SHOW = 5200, GAP = 3800, POLL = 20000, MAX_POLLS = 45; // hỏi máy chủ mỗi 20s, tối đa 15 phút/lượt xem
 const SHOWN = 'dc-ticker-shown'; // danh sách lời chúc/ảnh đã báo trên trình duyệt này (mỗi cái chỉ báo 1 lần)
@@ -53,8 +53,8 @@ export function startTicker() {
   };
   // ảnh check-in (checkin.ts phát sự kiện khi tải/có ảnh mới)
   window.addEventListener('dc:checkins', (e) => {
-    const list_ = ((e as CustomEvent).detail || []) as { t: string; name: string; caption: string; src: string }[];
-    ingest(list_.map((c) => ({ t: c.t, name: c.name, message: c.caption, src: c.src })), 'checkin');
+    const list_ = ((e as CustomEvent).detail || []) as { t: string; name: string; caption: string; src: string; video?: string; vsrc?: string }[];
+    ingest(list_.map((c) => ({ t: c.t, name: c.name, message: c.caption, src: c.src, vid: !!(c.video || c.vsrc) })), 'checkin');
   });
   const fromDom = (): W[] => Array.from(list.children).map((li) => ({
     t: li.querySelector('time')?.getAttribute('datetime') || '',
@@ -88,7 +88,7 @@ export function startTicker() {
     const ck = w.kind === 'checkin';
     const recent = Date.now() - (Date.parse(w.t) || 0) < 30 * 60 * 1000; // trong 30 phút gần đây -> "vừa"
     who.textContent = `${w.name} ${ck ? (recent ? 'vừa check-in' : 'đã check-in') : recent ? 'vừa gửi lời chúc' : 'gửi lời chúc'}`;
-    msg.textContent = w.message || (ck ? 'Đã đăng một tấm ảnh ở Góc check-in' : '');
+    msg.textContent = w.message || (ck ? (w.vid ? 'Đã đăng một video ở Góc check-in' : 'Đã đăng một tấm ảnh ở Góc check-in') : '');
     (box.querySelector('.wt__body') as HTMLAnchorElement).href = ck ? '#goc-checkin' : '#loi-chuc';
     box.classList.toggle('is-ck', ck);
     box.classList.toggle('is-new', recent);
