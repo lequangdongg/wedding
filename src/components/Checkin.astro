@@ -17,7 +17,7 @@ const { part } = Astro.props;
       <p class="ck__empty-title">Check-in cùng Đông &amp; Châu</p>
       <p class="ck__empty-sub">Chụp một tấm ảnh ở tiệc cưới (hoặc chọn ảnh có sẵn), viết đôi dòng — ảnh sẽ hiện ngay ở Góc check-in.</p>
     </div>
-    <div class="ck__frame" aria-hidden="true"><span>Đông ♥ Châu</span><span>29·12·2026</span></div>
+    <div class="ck__frame" aria-hidden="true"><span>Đông ♥ Châu</span></div>
     <i class="ck__flash" data-ck-flash aria-hidden="true"></i>
   </div>
 
@@ -105,6 +105,9 @@ const { part } = Astro.props;
   .ck__btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .ck__btn--main { background: var(--c-bordeaux); border-color: var(--c-bordeaux); color: var(--c-porcelain); }
   .ck__btn--main:hover { background: var(--c-oxblood); }
+  /* đến từ mã QR check-in: nút Mở camera nhấp nháy mời bấm */
+  :global(.via-checkin) [data-ck-open] { animation: ckCall 1.6s ease-out 4; }
+  @keyframes ckCall { 0% { box-shadow: 0 0 0 0 rgb(122 20 32 / .5); } 100% { box-shadow: 0 0 0 16px rgb(122 20 32 / 0); } }
   .ck__btn--ghost { border-color: rgb(23 24 26 / .3); }
   .ck__btn:hover:not(.ck__btn--main) { background: var(--c-ink); color: var(--c-porcelain); }
   .ck__btn:focus-visible, .ck__shutter:focus-visible, .ck__btn:focus-within { outline: 2px solid var(--c-bordeaux); outline-offset: 2px; }

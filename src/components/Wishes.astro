@@ -152,7 +152,7 @@ const L = wishes.limits;
         e.preventDefault(); show(tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length].dataset.wsTab!, true);
       });
     });
-    if (location.hash === '#checkin') show('ck');
+    if (location.hash === '#checkin' || new URLSearchParams(location.search).has('checkin')) show('ck');
     window.addEventListener('hashchange', () => { if (location.hash === '#checkin') show('ck'); });
     const sec = document.getElementById('loi-chuc');
     if (sec) new IntersectionObserver((es, io) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); void loadCk(); } }, { rootMargin: '600px 0px' }).observe(sec);
@@ -220,6 +220,8 @@ const L = wishes.limits;
   .ws__tabs button[aria-selected='true'] { background: var(--c-bordeaux); color: var(--c-porcelain); box-shadow: 0 6px 16px -8px rgb(59 10 16 / .6); }
   .ws__tabs button:focus-visible { outline: 2px solid var(--c-bordeaux); outline-offset: 2px; }
   .ws__paper[hidden] { display: none; }
+  /* link /?checkin hoặc #checkin: cuộn tới thẻ check-in mà vẫn thấy 2 nút chọn thẻ phía trên */
+  #checkin { scroll-margin-top: 150px; }
   @media (max-width: 360px) { .ws__tabs button { font-size: 13px; gap: 6px; padding: 0 8px; } }
 
   /* ---------- Trang giấy chứa form ---------- */

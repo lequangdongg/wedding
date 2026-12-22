@@ -2,6 +2,8 @@
   "name": "wedding",
   "compatibility_date": "2026-08-01",
   "assets": {
-    "directory": "./dist"
+    "directory": "./dist",
+    // đường dẫn sai -> trả 404.html (trang này tự chuyển về /)
+    "not_found_handling": "404-page"
   }
 }

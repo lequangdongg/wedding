@@ -32,6 +32,13 @@ const og = new URL(`${publicPath}${ogImage}`, Astro.site);
     <script is:inline>
       document.documentElement.classList.replace('no-js', 'js');
       try { if (sessionStorage.getItem('dc-seen')) document.documentElement.classList.add('skip-loader'); } catch (e) {}
+      // Mã QR check-in ở tiệc (?checkin): bỏ màn chờ, mở thẳng thẻ "Check-in chụp ảnh" (#checkin)
+      try {
+        if (new URLSearchParams(location.search).has('checkin')) {
+          document.documentElement.classList.add('skip-loader', 'via-checkin');
+          if (location.hash !== '#checkin') history.replaceState(null, '', location.pathname + location.search + '#checkin');
+        }
+      } catch (e) {}
       // bên mời (?ben=nha-gai) đặt ngay từ đầu -> thứ tự gia đình, thiệp, lịch đúng ngay lần vẽ đầu
       try { var bn = new URLSearchParams(location.search).get('ben'); if (bn === 'nha-gai' || bn === 'nu') document.documentElement.dataset.side = 'nu'; else if (bn === 'nha-trai' || bn === 'nam') document.documentElement.dataset.side = 'nam'; } catch (e) {}
     </script>
@@ -42,7 +49,7 @@ const og = new URL(`${publicPath}${ogImage}`, Astro.site);
     <script is:inline>
       // Tên khách (?ten=...) gắn ngay khi trang dựng xong, không chờ JS chính. Chịu được link gõ tay có "&" chưa mã hoá.
       (function () {
-        var m = /[?&]ten=(.*?)(?=&(?:ben|now|utm_[a-z]+|fbclid|gclid|zarsrc)=|$)/i.exec(location.search);
+        var m = /[?&]ten=(.*?)(?=&(?:ben|now|checkin|utm_[a-z]+|fbclid|gclid|zarsrc)(?:=|&|$)|$)/i.exec(location.search);
         if (!m) return;
         var g = m[1].replace(/=+$/, '');
         // "+" là dấu cộng thật (vd. "Em Trang Châu+"); riêng link kiểu cũ không có %20 thì "+" giữa chữ = khoảng trắng
@@ -60,6 +67,7 @@ const og = new URL(`${publicPath}${ogImage}`, Astro.site);
           var q = 'ten=' + encodeURIComponent(g);
           var sp = new URLSearchParams(location.search);
           ['ben', 'now'].forEach(function (k) { if (sp.get(k)) q += '&' + k + '=' + encodeURIComponent(sp.get(k)); });
+          if (sp.has('checkin')) q += '&checkin';
           history.replaceState(null, '', location.pathname + '?' + q + location.hash);
         } catch (e) {}
       })();

@@ -14,7 +14,7 @@ export const pad = (n: number) => (n < 10 ? '0' + n : String(n));
  * (vd. ?ten=Anh Tuấn & chị Linh -> "Anh Tuấn & chị Linh"): lấy hết tới tham số đã biết kế tiếp (ben, now, utm_..., fbclid...).
  */
 export const guestName = (search = location.search): string => {
-  const m = /[?&]ten=(.*?)(?=&(?:ben|now|utm_[a-z]+|fbclid|gclid|zarsrc)=|$)/i.exec(search);
+  const m = /[?&]ten=(.*?)(?=&(?:ben|now|checkin|utm_[a-z]+|fbclid|gclid|zarsrc)(?:=|&|$)|$)/i.exec(search);
   if (!m) return '';
   let raw = m[1].replace(/=+$/, '');
   // "+" : link có %20/khoảng trắng -> "+" là dấu cộng thật (vd. "Em Trang Châu+" = kèm người thương);

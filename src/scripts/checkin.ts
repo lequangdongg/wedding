@@ -1,5 +1,5 @@
 /**
- * CHECK-IN ẢNH: camera (getUserMedia) hoặc chọn ảnh -> nén (tối đa 1280px, JPEG) + đóng dấu "Đông ♥ Châu · 29·12·2026"
+ * CHECK-IN ẢNH: camera (getUserMedia) hoặc chọn ảnh -> nén (tối đa 1280px, JPEG) + đóng dấu "Đông ♥ Châu" ở góc trái
  * -> gửi { type: 'checkin', name, caption, image } tới web app Apps Script (cùng PUBLIC_WISHES_ENDPOINT).
  * Bấm ảnh ở Góc check-in -> xem lớn ngay trên trang (lightbox), không chuyển sang trang khác.
  * Góc check-in: GET ?type=checkins, hỏi lại định kỳ để thấy ảnh khách khác vừa đăng; phát sự kiện 'dc:checkins' cho thông báo nổi.
@@ -88,7 +88,6 @@ export function initCheckin() {
     g.font = `500 ${fs}px 'Cormorant Garamond', Georgia, serif`;
     g.textBaseline = 'bottom';
     g.textAlign = 'left'; g.fillText('Đông ♥ Châu', fs * 0.8, ch - fs * 0.7);
-    g.textAlign = 'right'; g.fillText('29·12·2026', cw - fs * 0.8, ch - fs * 0.7);
     let q = 0.84, out = c.toDataURL('image/jpeg', q);
     while (out.length > 1_900_000 && q > 0.5) { q -= 0.08; out = c.toDataURL('image/jpeg', q); }
     return out;
