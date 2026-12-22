@@ -1,0 +1,75 @@
+---
+/**
+ * TRANG CHECK-IN RIÊNG: /checkin/  (mã QR đặt ở bàn tiệc trỏ vào đây)
+ * Khách chụp ảnh / chọn ảnh + viết đôi dòng -> ảnh lưu qua web app Apps Script (PUBLIC_WISHES_ENDPOINT)
+ * và hiện ngay ở Góc check-in (cũng hiện trên trang thiệp, mục Sổ lưu bút).
+ * Trang nhẹ: không màn chờ, không hiệu ứng cuộn, không nhạc. ?ten=… vẫn điền sẵn tên khách.
+ */
+import Base from '../layouts/Base.astro';
+import Monogram from '../components/Monogram.astro';
+import Checkin from '../components/Checkin.astro';
+import { pub } from '../data/wedding';
+---
+<Base title="Check-in · Quang Đông & Trang Châu" description="Chụp một tấm ảnh và gửi đôi lời chúc tới Quang Đông & Trang Châu." app={false}>
+  <main class="ckp">
+    <header class="ckp__top">
+      <a class="ckp__home" href={pub('/')} aria-label="Về thiệp cưới"><Monogram /></a>
+      <a class="ckp__back" href={pub('/')} data-home>Xem thiệp cưới <span aria-hidden="true">→</span></a>
+    </header>
+
+    <section class="ckp__hero" aria-labelledby="ckp-title">
+      <p class="ckp__script script" aria-hidden="true">Check-in</p>
+      <h1 class="ckp__title" id="ckp-title">Khoảnh khắc <em>cùng</em> Đông &amp; Châu</h1>
+      <p class="ckp__lead">Lưu lại một khoảnh khắc của bạn trong ngày vui của chúng mình.</p>
+    </section>
+
+    <div class="ckp__grid">
+      <div class="ckp__cam">
+        <div class="ckp__paper"><Checkin part="camera" /></div>
+      </div>
+      <div class="ckp__wall"><Checkin part="wall" /></div>
+    </div>
+
+    <footer class="ckp__foot">
+      <a href={pub('/')} data-home>Quang Đông &amp; Trang Châu · Xem thiệp cưới</a>
+    </footer>
+  </main>
+</Base>
+
+<script>
+  import { initCheckin } from '../scripts/checkin';
+  import { loadFonts } from '../scripts/fonts';
+  import { guestName } from '../scripts/shared';
+  document.documentElement.classList.add('via-checkin'); // nút Mở camera nhấp nháy mời bấm
+  initCheckin();
+  requestAnimationFrame(() => requestAnimationFrame(() => { void loadFonts(); }));
+  // link về thiệp giữ tên khách
+  const g = guestName();
+  if (g) document.querySelectorAll<HTMLAnchorElement>('[data-home]').forEach((a) => { a.href += '?ten=' + encodeURIComponent(g); });
+</script>
+
+<style>
+  .ckp { min-height: 100svh; background: #F4EFE6 radial-gradient(120% 50% at 50% 0%, #FBF8F2 0%, rgb(251 248 242 / 0) 70%); color: var(--c-ink);
+    padding: max(16px, env(safe-area-inset-top)) var(--gutter) max(28px, env(safe-area-inset-bottom)); }
+  .ckp__top { display: flex; justify-content: space-between; align-items: center; max-width: 1180px; margin: 0 auto; min-height: 52px; }
+  .ckp__home { color: var(--c-ink); text-decoration: none; font-size: 26px; }
+  .ckp__back { font-size: 13px; font-weight: 500; color: var(--c-bordeaux); text-decoration: none; padding: 10px 14px; border-radius: 999px; border: 1px solid rgb(122 20 32 / .35); }
+  .ckp__back:hover { background: var(--c-bordeaux); color: var(--c-porcelain); }
+  .ckp__hero { text-align: center; max-width: 640px; margin: 18px auto 24px; display: grid; gap: 8px; }
+  .ckp__script { font-size: clamp(2.6rem, 2rem + 3vw, 4rem); color: var(--c-rose); transform: rotate(-4deg); }
+  .ckp__title { font-family: var(--f-display); font-size-adjust: var(--fsa-display); font-weight: 500; font-size: clamp(2rem, 1.5rem + 2.6vw, 3.4rem); line-height: 1.16; text-wrap: balance; }
+  .ckp__title em { font-style: normal; color: var(--c-bordeaux); }
+  .ckp__lead { color: var(--c-graphite); max-width: 42ch; margin: 0 auto; text-wrap: balance; }
+  .ckp__grid { display: grid; gap: 32px; max-width: 1180px; margin: 0 auto; }
+  .ckp__paper { position: relative; background: #FBF9F4; border-radius: 6px; padding: 16px; box-shadow: 0 30px 60px -34px rgb(59 10 16 / .4), 0 1px 0 rgb(23 24 26 / .04); }
+  .ckp__paper::before { content: ''; position: absolute; inset: 6px; border: 1px solid rgb(122 20 32 / .14); border-radius: 3px; pointer-events: none; }
+  .ckp__foot { text-align: center; margin-top: 40px; font-size: 13px; }
+  .ckp__foot a { color: var(--c-graphite); }
+  @media (min-width: 1024px) {
+    .ckp__grid { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: 48px; align-items: start; }
+    .ckp__cam { position: sticky; top: 24px; }
+    .ckp__paper { padding: 24px; }
+    .ckp .cw .cw__grid { columns: 3; }
+    .ckp__hero { margin: 8px auto 36px; }
+  }
+</style>

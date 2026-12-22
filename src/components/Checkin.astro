@@ -62,7 +62,7 @@ const { part } = Astro.props;
 </div>}
 
 <!-- GÓC CHECK-IN: ảnh của mọi khách (mới nhất trước) -->
-{part === 'wall' && <div class="cw" data-ck-wall>
+{part === 'wall' && <div class="cw" id="goc-checkin" data-ck-wall data-endpoint={wishes.endpoint}>
   <div class="cw__head">
     <h3 class="cw__title">Góc check-in</h3>
     <span class="cw__count num" data-ck-total></span>
@@ -135,7 +135,7 @@ const { part } = Astro.props;
   .ck[data-state='sending'] .ck__status { background: var(--c-mist); }
 
   /* ---------- Góc check-in ---------- */
-  .cw { display: grid; gap: 16px; }
+  .cw { scroll-margin-top: 80px; display: grid; gap: 16px; }
   .cw__head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; border-bottom: 1px solid rgb(23 24 26 / .25); padding-bottom: 10px; }
   .cw__title { font-family: var(--f-display); font-size-adjust: var(--fsa-display); font-weight: 500; font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem); line-height: 1.2; }
   .cw__count { font-size: 13px; color: var(--c-graphite); }

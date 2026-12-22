@@ -15,118 +15,15 @@ const dateFmt = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-dig
 let started = false;
 export function initCheckin() {
   if (started) return; started = true;
-  const root = $<HTMLElement>('[data-ck]');
-  const wall = $<HTMLElement>('[data-ck-wall]');
-  if (!root || !wall) return;
-  const endpoint = root.dataset.endpoint || '';
+  const root = $<HTMLElement>('[data-ck]');      // khung chụp (chỉ có ở trang /checkin)
+  const wall = $<HTMLElement>('[data-ck-wall]'); // Góc check-in (trang /checkin + trang thiệp)
+  if (!wall) return;
+  const endpoint = (root ?? wall).dataset.endpoint || '';
 
-  // ---------- phần tử ----------
-  const video = $<HTMLVideoElement>('[data-ck-video]', root)!;
-  const shot = $<HTMLImageElement>('[data-ck-shot]', root)!;
-  const empty = $('[data-ck-empty]', root)!;
-  const flash = $('[data-ck-flash]', root)!;
-  const bars = $$<HTMLElement>('[data-ck-bar]', root);
-  const form = $<HTMLFormElement>('[data-ck-form]', root)!;
-  const nameEl = $<HTMLInputElement>('[data-ck-name]', root)!;
-  const capEl = $<HTMLTextAreaElement>('[data-ck-caption]', root)!;
-  const count = $('[data-ck-count]', root)!;
-  const status = $('[data-ck-status]', root)!;
-  const send = $<HTMLButtonElement>('[data-ck-send]', root)!;
-  const fileEl = $<HTMLInputElement>('[data-ck-file]', root)!;
   const list = $<HTMLUListElement>('[data-ck-list]', wall)!;
   const total = $('[data-ck-total]', wall)!;
   const wallEmpty = $('[data-ck-wall-empty]', wall)!;
   const more = $<HTMLButtonElement>('[data-ck-more]', wall)!;
-
-  const guest = guestName();
-  if (guest) nameEl.value = guest;
-  capEl.addEventListener('input', () => { count.textContent = String(capEl.value.length); });
-
-  let stream: MediaStream | null = null;
-  let facing: 'user' | 'environment' = 'user';
-  let image = ''; // dataURL JPEG đã nén
-
-  const setBar = (state: 'idle' | 'live' | 'none') => bars.forEach((b) => { b.hidden = b.dataset.ckBar !== state; });
-  const say = (msg: string, state = '') => { status.textContent = msg; root.dataset.state = state; };
-  const stop = () => { stream?.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; video.hidden = true; };
-  const reset = () => {
-    stop(); image = ''; shot.hidden = true; shot.removeAttribute('src'); empty.hidden = false;
-    form.hidden = true; setBar('idle');
-  };
-
-  // ---------- camera ----------
-  async function openCamera() {
-    say('');
-    if (!navigator.mediaDevices?.getUserMedia) { fileEl.setAttribute('capture', 'user'); fileEl.click(); return; }
-    try {
-      stop();
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1920 } }, audio: false });
-      video.srcObject = stream;
-      video.classList.toggle('is-front', facing === 'user');
-      video.hidden = false; empty.hidden = true; shot.hidden = true; form.hidden = true;
-      await video.play().catch(() => {});
-      setBar('live');
-    } catch {
-      // bị từ chối quyền camera / không có camera -> dùng ô chọn ảnh (điện thoại sẽ mở camera của máy)
-      say('Không mở được camera. Bạn có thể chọn ảnh có sẵn hoặc chụp bằng camera của máy.', 'error');
-      fileEl.setAttribute('capture', 'user'); fileEl.click(); fileEl.removeAttribute('capture');
-    }
-  }
-
-  function draw(src: CanvasImageSource, w: number, h: number) {
-    const k = Math.min(1, MAX_SIDE / Math.max(w, h));
-    const cw = Math.round(w * k), ch = Math.round(h * k);
-    const c = document.createElement('canvas'); c.width = cw; c.height = ch;
-    const g = c.getContext('2d')!;
-    g.drawImage(src, 0, 0, cw, ch);
-    // dấu nhỏ ở chân ảnh
-    const fs = Math.max(16, Math.round(cw * 0.032));
-    const grad = g.createLinearGradient(0, ch - fs * 3.2, 0, ch);
-    grad.addColorStop(0, 'rgba(0,0,0,0)'); grad.addColorStop(1, 'rgba(0,0,0,.45)');
-    g.fillStyle = grad; g.fillRect(0, ch - fs * 3.2, cw, fs * 3.2);
-    g.fillStyle = 'rgba(247,246,242,.95)';
-    g.font = `500 ${fs}px 'Cormorant Garamond', Georgia, serif`;
-    g.textBaseline = 'bottom';
-    g.textAlign = 'left'; g.fillText('Đông ♥ Châu', fs * 0.8, ch - fs * 0.7);
-    let q = 0.84, out = c.toDataURL('image/jpeg', q);
-    while (out.length > 1_900_000 && q > 0.5) { q -= 0.08; out = c.toDataURL('image/jpeg', q); }
-    return out;
-  }
-  function showShot(dataUrl: string) {
-    image = dataUrl; shot.src = dataUrl; shot.hidden = false; empty.hidden = true; video.hidden = true;
-    stop(); setBar('none'); form.hidden = false;
-    flash.classList.remove('is-on'); void flash.offsetWidth; flash.classList.add('is-on');
-    (nameEl.value ? capEl : nameEl).focus({ preventScroll: true });
-  }
-  function snap() {
-    const w = video.videoWidth, h = video.videoHeight;
-    if (!w || !h) return;
-    showShot(draw(video, w, h));
-  }
-  async function fromFile(f: File) {
-    if (!f.type.startsWith('image/')) { say('Hãy chọn một tấm ảnh.', 'error'); return; }
-    try {
-      const bmp = await createImageBitmap(f, { imageOrientation: 'from-image' } as ImageBitmapOptions);
-      showShot(draw(bmp, bmp.width, bmp.height));
-    } catch {
-      const url = URL.createObjectURL(f);
-      const im = new Image();
-      im.onload = () => { showShot(draw(im, im.naturalWidth, im.naturalHeight)); URL.revokeObjectURL(url); };
-      im.onerror = () => say('Không đọc được ảnh này.', 'error');
-      im.src = url;
-    }
-  }
-
-  $('[data-ck-open]', root)!.addEventListener('click', openCamera);
-  $('[data-ck-snap]', root)!.addEventListener('click', snap);
-  $('[data-ck-cancel]', root)!.addEventListener('click', reset);
-  $('[data-ck-flip]', root)!.addEventListener('click', () => { facing = facing === 'user' ? 'environment' : 'user'; openCamera(); });
-  $('[data-ck-retake]', root)!.addEventListener('click', () => { reset(); say(''); });
-  fileEl.addEventListener('change', () => { const f = fileEl.files?.[0]; if (f) fromFile(f); fileEl.value = ''; });
-  // rời khỏi mục -> tắt camera
-  new IntersectionObserver(([e]) => { if (!e.isIntersecting && stream) reset(); }).observe(root);
-  document.addEventListener('visibilitychange', () => { if (document.hidden && stream) reset(); });
-
   // ---------- Góc check-in ----------
   const items: Checkin[] = [];
   const keyOf = (c: Checkin) => c.id || c.t + c.name;
@@ -221,6 +118,111 @@ export function initCheckin() {
   sync();
   void load();
   if (endpoint) { const id = setInterval(() => { if (++polls > MAX_POLLS) clearInterval(id); else void load(); }, POLL); }
+
+
+  if (!root) return;
+  // ================= KHUNG CHỤP =================
+  const video = $<HTMLVideoElement>('[data-ck-video]', root)!;
+  const shot = $<HTMLImageElement>('[data-ck-shot]', root)!;
+  const empty = $('[data-ck-empty]', root)!;
+  const flash = $('[data-ck-flash]', root)!;
+  const bars = $$<HTMLElement>('[data-ck-bar]', root);
+  const form = $<HTMLFormElement>('[data-ck-form]', root)!;
+  const nameEl = $<HTMLInputElement>('[data-ck-name]', root)!;
+  const capEl = $<HTMLTextAreaElement>('[data-ck-caption]', root)!;
+  const count = $('[data-ck-count]', root)!;
+  const status = $('[data-ck-status]', root)!;
+  const send = $<HTMLButtonElement>('[data-ck-send]', root)!;
+  const fileEl = $<HTMLInputElement>('[data-ck-file]', root)!;
+
+  const guest = guestName();
+  if (guest) nameEl.value = guest;
+  capEl.addEventListener('input', () => { count.textContent = String(capEl.value.length); });
+
+  let stream: MediaStream | null = null;
+  let facing: 'user' | 'environment' = 'user';
+  let image = ''; // dataURL JPEG đã nén
+
+  const setBar = (state: 'idle' | 'live' | 'none') => bars.forEach((b) => { b.hidden = b.dataset.ckBar !== state; });
+  const say = (msg: string, state = '') => { status.textContent = msg; root.dataset.state = state; };
+  const stop = () => { stream?.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; video.hidden = true; };
+  const reset = () => {
+    stop(); image = ''; shot.hidden = true; shot.removeAttribute('src'); empty.hidden = false;
+    form.hidden = true; setBar('idle');
+  };
+
+  // ---------- camera ----------
+  async function openCamera() {
+    say('');
+    if (!navigator.mediaDevices?.getUserMedia) { fileEl.setAttribute('capture', 'user'); fileEl.click(); return; }
+    try {
+      stop();
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1920 } }, audio: false });
+      video.srcObject = stream;
+      video.classList.toggle('is-front', facing === 'user');
+      video.hidden = false; empty.hidden = true; shot.hidden = true; form.hidden = true;
+      await video.play().catch(() => {});
+      setBar('live');
+    } catch {
+      // bị từ chối quyền camera / không có camera -> dùng ô chọn ảnh (điện thoại sẽ mở camera của máy)
+      say('Không mở được camera. Bạn có thể chọn ảnh có sẵn hoặc chụp bằng camera của máy.', 'error');
+      fileEl.setAttribute('capture', 'user'); fileEl.click(); fileEl.removeAttribute('capture');
+    }
+  }
+
+  function draw(src: CanvasImageSource, w: number, h: number) {
+    const k = Math.min(1, MAX_SIDE / Math.max(w, h));
+    const cw = Math.round(w * k), ch = Math.round(h * k);
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    const g = c.getContext('2d')!;
+    g.drawImage(src, 0, 0, cw, ch);
+    // dấu nhỏ ở chân ảnh
+    const fs = Math.max(16, Math.round(cw * 0.032));
+    const grad = g.createLinearGradient(0, ch - fs * 3.2, 0, ch);
+    grad.addColorStop(0, 'rgba(0,0,0,0)'); grad.addColorStop(1, 'rgba(0,0,0,.45)');
+    g.fillStyle = grad; g.fillRect(0, ch - fs * 3.2, cw, fs * 3.2);
+    g.fillStyle = 'rgba(247,246,242,.95)';
+    g.font = `500 ${fs}px 'Cormorant Garamond', Georgia, serif`;
+    g.textBaseline = 'bottom';
+    g.textAlign = 'left'; g.fillText('Đông ♥ Châu', fs * 0.8, ch - fs * 0.7);
+    let q = 0.84, out = c.toDataURL('image/jpeg', q);
+    while (out.length > 1_900_000 && q > 0.5) { q -= 0.08; out = c.toDataURL('image/jpeg', q); }
+    return out;
+  }
+  function showShot(dataUrl: string) {
+    image = dataUrl; shot.src = dataUrl; shot.hidden = false; empty.hidden = true; video.hidden = true;
+    stop(); setBar('none'); form.hidden = false;
+    flash.classList.remove('is-on'); void flash.offsetWidth; flash.classList.add('is-on');
+    (nameEl.value ? capEl : nameEl).focus({ preventScroll: true });
+  }
+  function snap() {
+    const w = video.videoWidth, h = video.videoHeight;
+    if (!w || !h) return;
+    showShot(draw(video, w, h));
+  }
+  async function fromFile(f: File) {
+    if (!f.type.startsWith('image/')) { say('Hãy chọn một tấm ảnh.', 'error'); return; }
+    try {
+      const bmp = await createImageBitmap(f, { imageOrientation: 'from-image' } as ImageBitmapOptions);
+      showShot(draw(bmp, bmp.width, bmp.height));
+    } catch {
+      const url = URL.createObjectURL(f);
+      const im = new Image();
+      im.onload = () => { showShot(draw(im, im.naturalWidth, im.naturalHeight)); URL.revokeObjectURL(url); };
+      im.onerror = () => say('Không đọc được ảnh này.', 'error');
+      im.src = url;
+    }
+  }
+
+  $('[data-ck-open]', root)!.addEventListener('click', openCamera);
+  $('[data-ck-snap]', root)!.addEventListener('click', snap);
+  $('[data-ck-cancel]', root)!.addEventListener('click', reset);
+  $('[data-ck-flip]', root)!.addEventListener('click', () => { facing = facing === 'user' ? 'environment' : 'user'; openCamera(); });
+  $('[data-ck-retake]', root)!.addEventListener('click', () => { reset(); say(''); });
+  fileEl.addEventListener('change', () => { const f = fileEl.files?.[0]; if (f) fromFile(f); fileEl.value = ''; });
+  // rời khỏi mục -> tắt camera
+  new IntersectionObserver(([e]) => { if (!e.isIntersecting && stream) reset(); }).observe(root);
+  document.addEventListener('visibilitychange', () => { if (document.hidden && stream) reset(); });
 
   // ---------- đăng ảnh ----------
   form.addEventListener('submit', async (e) => {

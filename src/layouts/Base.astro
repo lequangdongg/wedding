@@ -2,8 +2,9 @@
 import '../styles/global.css';
 import { site } from '../data/wedding';
 
-interface Props { side?: 'nam' | 'nu'; title?: string; description?: string; ogImage?: string; noindex?: boolean }
-const { side, title = site.title, description = site.description, ogImage = '/og.jpg', noindex = false } = Astro.props;
+/** app=false: trang phụ (vd. /checkin) không chạy màn chờ, hiệu ứng cuộn, nhạc… của trang thiệp */
+interface Props { side?: 'nam' | 'nu'; title?: string; description?: string; ogImage?: string; noindex?: boolean; app?: boolean }
+const { side, title = site.title, description = site.description, ogImage = '/og.jpg', noindex = false, app = true } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const publicPath = import.meta.env.BASE_URL.replace(/\/$/, '');
 const og = new URL(`${publicPath}${ogImage}`, Astro.site);
@@ -32,11 +33,13 @@ const og = new URL(`${publicPath}${ogImage}`, Astro.site);
     <script is:inline>
       document.documentElement.classList.replace('no-js', 'js');
       try { if (sessionStorage.getItem('dc-seen')) document.documentElement.classList.add('skip-loader'); } catch (e) {}
-      // Mã QR check-in ở tiệc (?checkin): vẫn chạy màn chờ + mở đầu, xong thì tự cuộn (có hiệu ứng) xuống thẻ "Check-in chụp ảnh" (#checkin)
+      // Link/QR cũ (/?checkin hoặc /#checkin) -> trang check-in riêng /checkin/ (giữ ?ten=)
       try {
-        if (new URLSearchParams(location.search).has('checkin')) {
-          document.documentElement.classList.add('via-checkin');
-          if (location.hash !== '#checkin') history.replaceState(null, '', location.pathname + location.search + '#checkin');
+        var cp = new URLSearchParams(location.search);
+        if (!/\/checkin\/?$/.test(location.pathname) && (cp.has('checkin') || location.hash === '#checkin')) {
+          cp.delete('checkin');
+          var qs = cp.toString();
+          location.replace(location.pathname.replace(/\/?$/, '/') + 'checkin/' + (qs ? '?' + qs : ''));
         }
       } catch (e) {}
       // bên mời (?ben=nha-gai) đặt ngay từ đầu -> thứ tự gia đình, thiệp, lịch đúng ngay lần vẽ đầu
@@ -44,7 +47,7 @@ const og = new URL(`${publicPath}${ogImage}`, Astro.site);
     </script>
     <slot name="head" />
   </head>
-  <body class="is-locked">
+  <body class:list={{ 'is-locked': app }}>
     <slot />
     <script is:inline>
       // Tên khách (?ten=...) gắn ngay khi trang dựng xong, không chờ JS chính. Chịu được link gõ tay có "&" chưa mã hoá.
@@ -67,14 +70,13 @@ const og = new URL(`${publicPath}${ogImage}`, Astro.site);
           var q = 'ten=' + encodeURIComponent(g);
           var sp = new URLSearchParams(location.search);
           ['ben', 'now'].forEach(function (k) { if (sp.get(k)) q += '&' + k + '=' + encodeURIComponent(sp.get(k)); });
-          if (sp.has('checkin')) q += '&checkin';
           history.replaceState(null, '', location.pathname + '?' + q + location.hash);
         } catch (e) {}
       })();
     </script>
-    <script>
+    {app && <script>
       // JS chính (GSAP, màn chờ, hiệu ứng) tải SAU lần vẽ đầu tiên -> trang hiện ngay, không chờ ~30KB script
       requestAnimationFrame(() => setTimeout(() => import('../scripts/app.ts'), 0));
-    </script>
+    </script>}
   </body>
 </html>

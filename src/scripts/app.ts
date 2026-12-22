@@ -296,7 +296,7 @@ let scrollReady: Promise<void> | undefined;
 const loadScroll = () => scrollReady ??= import('./scroll').then((m) => m.init());
 const initialHash = location.hash;
 const initialAnchor = document.getElementById(initialHash.slice(1));
-// Link có #mục (vd. mã QR /?checkin -> #checkin): giữ trang ở trên cùng để màn chờ + mở đầu chạy trọn vẹn,
+// Link có #mục (vd. /#loi-chuc): giữ trang ở trên cùng để màn chờ + mở đầu chạy trọn vẹn,
 // xong mới cuộn có hiệu ứng xuống mục đó (đi qua các hiệu ứng cuộn trên đường).
 if (initialAnchor) {
   try { history.scrollRestoration = 'manual'; } catch {}

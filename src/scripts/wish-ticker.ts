@@ -89,7 +89,7 @@ export function startTicker() {
     const recent = Date.now() - (Date.parse(w.t) || 0) < 30 * 60 * 1000; // trong 30 phút gần đây -> "vừa"
     who.textContent = `${w.name} ${ck ? (recent ? 'vừa check-in' : 'đã check-in') : recent ? 'vừa gửi lời chúc' : 'gửi lời chúc'}`;
     msg.textContent = w.message || (ck ? 'Đã đăng một tấm ảnh ở Góc check-in' : '');
-    (box.querySelector('.wt__body') as HTMLAnchorElement).href = ck ? '#checkin' : '#loi-chuc';
+    (box.querySelector('.wt__body') as HTMLAnchorElement).href = ck ? '#goc-checkin' : '#loi-chuc';
     box.classList.toggle('is-ck', ck);
     box.classList.toggle('is-new', recent);
     box.classList.add('is-on');
