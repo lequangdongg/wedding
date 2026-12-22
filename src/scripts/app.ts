@@ -296,6 +296,33 @@ let scrollReady: Promise<void> | undefined;
 const loadScroll = () => scrollReady ??= import('./scroll').then((m) => m.init());
 const initialHash = location.hash;
 const initialAnchor = document.getElementById(initialHash.slice(1));
+// Link có #mục (vd. mã QR /?checkin -> #checkin): giữ trang ở trên cùng để màn chờ + mở đầu chạy trọn vẹn,
+// xong mới cuộn có hiệu ứng xuống mục đó (đi qua các hiệu ứng cuộn trên đường).
+if (initialAnchor) {
+  try { history.scrollRestoration = 'manual'; } catch {}
+  window.scrollTo(0, 0);
+}
+function glideTo(el: HTMLElement) {
+  root.classList.add('cv-off'); // dựng hết các mục để biết vị trí thật (không còn ước lượng)
+  requestAnimationFrame(() => {
+    S.refresh();
+    const margin = parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
+    const target = () => el.getBoundingClientRect().top + window.scrollY - margin;
+    const setY = (y: number) => (S.lenis ? S.lenis.scrollTo(y, { immediate: true, force: true }) : window.scrollTo(0, y));
+    const start = window.scrollY;
+    const dist = Math.abs(target() - start);
+    if (reduced || dist < 50) { el.scrollIntoView(); return; }
+    const p = { v: 0 };
+    const tw = gsap.to(p, {
+      v: 1, duration: Math.min(4, Math.max(1.6, dist / 3200)), ease: 'power2.inOut',
+      onUpdate: () => setY(start + (target() - start) * p.v), // đích tính lại mỗi khung (bố cục có thể đổi khi ảnh tải)
+      onComplete: () => setY(target()),
+    });
+    // khách tự cuộn / chạm -> dừng cuộn tự động
+    const stop = () => { tw.kill(); ['wheel', 'touchstart', 'keydown'].forEach((e) => window.removeEventListener(e, stop)); };
+    ['wheel', 'touchstart', 'keydown'].forEach((e) => window.addEventListener(e, stop, { passive: true, once: true }));
+  });
+}
 const idle = (fn: () => void) => ('requestIdleCallback' in window ? (window as any).requestIdleCallback(fn, { timeout: 1200 }) : setTimeout(fn, 200));
 // chỉ tải khi intro xong hoặc người dùng bắt đầu tương tác
 window.addEventListener('dc:intro-done', () => {
@@ -305,7 +332,7 @@ window.addEventListener('dc:intro-done', () => {
   }
   // Các section ghim làm thay đổi vị trí đích của liên kết sau khi trang tải.
   void Promise.all([loadScroll(), document.fonts.ready]).then(() => {
-    if (location.hash === initialHash) initialAnchor.scrollIntoView();
+    if (location.hash === initialHash) setTimeout(() => glideTo(initialAnchor), 500); // để khách thấy trọn ảnh mở đầu
   });
 }, { once: true });
 ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((ev) => window.addEventListener(ev, () => idle(loadScroll), { once: true, passive: true }));

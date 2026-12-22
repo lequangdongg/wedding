@@ -32,10 +32,10 @@ const og = new URL(`${publicPath}${ogImage}`, Astro.site);
     <script is:inline>
       document.documentElement.classList.replace('no-js', 'js');
       try { if (sessionStorage.getItem('dc-seen')) document.documentElement.classList.add('skip-loader'); } catch (e) {}
-      // Mã QR check-in ở tiệc (?checkin): bỏ màn chờ, mở thẳng thẻ "Check-in chụp ảnh" (#checkin)
+      // Mã QR check-in ở tiệc (?checkin): vẫn chạy màn chờ + mở đầu, xong thì tự cuộn (có hiệu ứng) xuống thẻ "Check-in chụp ảnh" (#checkin)
       try {
         if (new URLSearchParams(location.search).has('checkin')) {
-          document.documentElement.classList.add('skip-loader', 'via-checkin');
+          document.documentElement.classList.add('via-checkin');
           if (location.hash !== '#checkin') history.replaceState(null, '', location.pathname + location.search + '#checkin');
         }
       } catch (e) {}
