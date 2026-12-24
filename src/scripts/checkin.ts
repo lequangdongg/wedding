@@ -190,7 +190,6 @@ export function initCheckin() {
   const clip = $<HTMLVideoElement>('[data-ck-clip]', cam)!;
   const empty = $('[data-ck-empty]', cam)!;
   const flash = $('[data-ck-flash]', cam)!;
-  const recBox = $('[data-ck-rec]', cam)!;
   const recTime = $('[data-ck-rec-time]', cam)!;
   const recBar = $('[data-ck-rec-bar]', cam)!;
   const busy = $('[data-ck-busy]', cam)!;
@@ -218,7 +217,18 @@ export function initCheckin() {
   let clipUrl = '';
   let rec: MediaRecorder | null = null, recT0 = 0, recRaf = 0, recCancelled = false;
 
-  const setBar = (state: 'idle' | 'live' | 'none') => bars.forEach((b) => { b.hidden = b.dataset.ckBar !== state; });
+  const setBar = (state: 'idle' | 'live' | 'none') => {
+    bars.forEach((b) => { b.hidden = b.dataset.ckBar !== state; });
+    cam.dataset.view = state === 'none' ? 'review' : state; // CSS: lưới / đồng hồ / chọn cam theo trạng thái
+  };
+  const facingBtns = $$<HTMLButtonElement>('[data-ck-facing]', cam);
+  const paintFacing = () => facingBtns.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.ckFacing === facing)));
+  facingBtns.forEach((b) => b.addEventListener('click', () => {
+    const f = b.dataset.ckFacing as 'user' | 'environment';
+    if (f === facing || rec) return;
+    facing = f; paintFacing();
+    if (stream) void openCamera(); // đang mở camera -> đổi ngay
+  }));
   const say = (msg: string, state = '') => { status.textContent = msg; cam.dataset.state = state; };
   const setBusy = (msg = '') => { busy.hidden = !msg; busyText.textContent = msg; modes.forEach((m) => { m.disabled = !!msg; }); };
   const stop = () => { stream?.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; video.hidden = true; };
@@ -258,6 +268,10 @@ export function initCheckin() {
       video.hidden = false; empty.hidden = true; shot.hidden = true; dropClip(); form.hidden = true;
       await video.play().catch(() => {});
       setBar('live');
+      // máy chỉ có 1 camera (laptop) -> ẩn nút chọn cam trước / sau
+      navigator.mediaDevices.enumerateDevices?.().then((ds) => {
+        cam.classList.toggle('one-cam', ds.filter((d) => d.kind === 'videoinput').length < 2);
+      }).catch(() => {});
     } catch {
       // bị từ chối quyền camera / không có camera -> dùng ô chọn file (điện thoại sẽ mở camera của máy)
       say(`Không mở được camera. Bạn có thể chọn ${mode === 'video' ? 'video' : 'ảnh'} có sẵn hoặc dùng camera của máy.`, 'error');
@@ -330,7 +344,8 @@ export function initCheckin() {
     recCancelled = false;
     rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
     rec.onstop = () => {
-      cancelAnimationFrame(recRaf); void keepAwake(false); cam.classList.remove('is-rec'); recBox.hidden = true; recBar.hidden = true;
+      cancelAnimationFrame(recRaf); void keepAwake(false); cam.classList.remove('is-rec'); recTime.textContent = '00:00'; recBar.hidden = true;
+      snapBtn.setAttribute('aria-label', 'Bắt đầu quay');
       modes.forEach((m) => { m.disabled = false; });
       const type = (rec?.mimeType || mime || 'video/webm').split(';')[0];
       rec = null;
@@ -341,7 +356,7 @@ export function initCheckin() {
     rec.start(1000);
     void keepAwake(true);
     recT0 = performance.now();
-    cam.classList.add('is-rec'); recBox.hidden = false; recBar.hidden = false; say('');
+    cam.classList.add('is-rec'); recBar.hidden = false; say('');
     modes.forEach((m) => { m.disabled = true; });
     snapBtn.setAttribute('aria-label', 'Dừng quay');
     const tick = () => {
@@ -444,7 +459,7 @@ export function initCheckin() {
   $('[data-ck-open]', cam)!.addEventListener('click', openCamera);
   snapBtn.addEventListener('click', snap);
   $('[data-ck-cancel]', cam)!.addEventListener('click', reset);
-  $('[data-ck-flip]', cam)!.addEventListener('click', () => { if (rec) return; facing = facing === 'user' ? 'environment' : 'user'; openCamera(); });
+  $('[data-ck-flip]', cam)!.addEventListener('click', () => { if (rec) return; facing = facing === 'user' ? 'environment' : 'user'; paintFacing(); openCamera(); });
   $('[data-ck-retake]', cam)!.addEventListener('click', () => { const again = mode === 'video'; reset(); say(''); if (again && recMime()) void openCamera(); });
   fileEl.addEventListener('change', () => { const f = fileEl.files?.[0]; if (f) void fromFile(f); fileEl.value = ''; });
   // rời khỏi khung / ẩn trang -> tắt camera
