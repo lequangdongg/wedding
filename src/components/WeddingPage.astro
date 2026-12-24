@@ -1,5 +1,5 @@
 ---
-/** Toàn bộ trang cưới (chỉ có trang /). Bên mời: ?ben=nha-gai (mặc định nhà trai). */
+/** Toàn bộ trang cưới. / = cả 2 thiệp; /nha-trai/, /nha-gai/ (lock) = chỉ thiệp của bên đó. */
 import Base from '../layouts/Base.astro';
 import Preloader from './Preloader.astro';
 import Nav from './Nav.astro';
@@ -19,21 +19,21 @@ import Gift from './Gift.astro';
 import Toast from './Toast.astro';
 import { sides, type SideKey } from '../data/wedding';
 
-interface Props { side: SideKey }
-const { side } = Astro.props;
+interface Props { side: SideKey; lock?: boolean }
+const { side, lock = false } = Astro.props;
 const s = sides[side];
 ---
-<Base side={side} title={s.shareTitle} description={s.shareDesc} ogImage={s.og}>
+<Base side={side} lock={lock} title={s.shareTitle} description={s.shareDesc} ogImage={s.og}>
   <Preloader />
   <Nav />
   <main>
     <Hero />
     <Marquee />
-    <Invitation />
+    <Invitation only={lock ? side : undefined} />
     <Couple />
     <Story />
     <Book />
-    <Events />
+    <Events only={lock ? side : undefined} />
     <Filmstrip />
     <Countdown />
     <Wishes />

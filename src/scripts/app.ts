@@ -43,11 +43,7 @@ if (guest) {
 
 /* ================= Bên mời + đếm ngược ================= */
 type Side = 'nam' | 'nu';
-const urlSide = new URLSearchParams(location.search).get('ben');
-let side: Side =
-  urlSide === 'nha-gai' || urlSide === 'nu' ? 'nu'
-  : urlSide === 'nha-trai' || urlSide === 'nam' ? 'nam'
-  : root.dataset.side === 'nu' ? 'nu' : 'nam'; // ?ben=nha-gai -> nhà gái, mặc định nhà trai
+let side: Side = root.dataset.side === 'nu' ? 'nu' : 'nam'; // /nha-gai/ -> nhà gái; / và /nha-trai/ -> nhà trai
 const cd = $('[data-countdown]');
 // ?now=2026-12-30T10:00 để xem thử giao diện sau ngày cưới
 const nowOverride = Date.parse(new URLSearchParams(location.search).get('now') || '');
@@ -73,9 +69,6 @@ function setSide(s: Side, user = false) {
   $$('[data-side-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.sideBtn === s)));
   tick();
   if (user) {
-    const u = new URL(location.href);
-    u.searchParams.set('ben', s === 'nu' ? 'nha-gai' : 'nha-trai');
-    history.replaceState(null, '', u);
     if (!reduced) gsap.from($$(`.only-${s} [data-card]`), { y: 60, autoAlpha: 0, rotation: 2, stagger: 0.1, duration: 0.9, ease: 'expo.out' });
     S.refresh();
   }

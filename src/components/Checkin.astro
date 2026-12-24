@@ -1,6 +1,6 @@
 ---
 /**
- * CHECK-IN ẢNH / VIDEO (trang /checkin/): khách chụp ảnh hoặc quay video ngắn (≤15 giây), hoặc chọn ảnh/video có sẵn + viết vài dòng -> ảnh lưu vào Google Drive
+ * CHECK-IN ẢNH / VIDEO (trang /checkin/): khách chụp ảnh hoặc quay video (tối đa 5 phút), hoặc chọn ảnh/video có sẵn + viết vài dòng -> ảnh lưu vào Google Drive
  * qua cùng web app Apps Script của sổ lời chúc (PUBLIC_WISHES_ENDPOINT) và hiện ngay ở "Góc check-in" bên dưới.
  * Hành vi ở src/scripts/checkin.ts (tải khi khách cuộn gần tới mục này).
  */
@@ -27,12 +27,12 @@ const { part } = Astro.props;
       <svg class="only-video" viewBox="0 0 48 48" aria-hidden="true"><rect x="5" y="13" width="26" height="22" rx="3" /><path d="m31 21 12-7v20l-12-7z" /></svg>
       <p class="ck__empty-title">Check-in cùng Đông &amp; Châu</p>
       <p class="ck__empty-sub only-photo">Chụp một tấm ảnh ở tiệc cưới (hoặc chọn ảnh có sẵn), viết đôi dòng — ảnh sẽ hiện ngay ở Góc check-in.</p>
-      <p class="ck__empty-sub only-video">Quay một đoạn video ngắn tối đa 15 giây (hoặc chọn video có sẵn), gửi lời chúc tới cô dâu chú rể.</p>
+      <p class="ck__empty-sub only-video">Quay một đoạn video tối đa 5 phút (hoặc chọn video có sẵn), gửi lời chúc tới cô dâu chú rể.</p>
     </div>
     <div class="ck__frame" aria-hidden="true"><span>Đông ♥ Châu</span></div>
     <i class="ck__flash" data-ck-flash aria-hidden="true"></i>
     <!-- đang quay: chấm đỏ + thời gian + vạch tiến độ -->
-    <div class="ck__rec" data-ck-rec hidden><span class="ck__rec-dot"></span><b class="num" data-ck-rec-time>00:00</b><span class="num">/ 00:15</span></div>
+    <div class="ck__rec" data-ck-rec hidden><span class="ck__rec-dot"></span><b class="num" data-ck-rec-time>00:00</b><span class="num">/ 05:00</span></div>
     <i class="ck__rec-bar" data-ck-rec-bar hidden aria-hidden="true"></i>
     <!-- nén / tải video -->
     <div class="ck__busy" data-ck-busy hidden><span class="ck__ring" aria-hidden="true"></span><p data-ck-busy-text>Đang xử lý video…</p></div>

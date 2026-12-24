@@ -72,10 +72,10 @@ import { BASE } from '../data/wedding';
       const side = () => (document.querySelector('input[name=side]:checked') as HTMLInputElement).value;
       const build = (name: string, s: string) => {
         const base = (document.querySelector('[data-base]') as HTMLElement).dataset.base || '';
-        // chỉ có 1 trang (/); bên mời truyền bằng ?ben=nha-gai (mặc định nhà trai)
-        const u = new URL(`${base}/`, baseEl.value || location.origin);
+        // mỗi bên 1 trang riêng: /nha-trai/ (Lễ Thành Hôn) hoặc /nha-gai/ (Lễ Vu Quy)
+        const u = new URL(`${base}/${s === 'nha-gai' ? 'nha-gai' : 'nha-trai'}/`, baseEl.value || location.origin);
         // encodeURIComponent: khoảng trắng = %20, "+" giữ là dấu cộng (vd. "Em Trang Châu+")
-        const q = [name.trim() && `ten=${encodeURIComponent(name.trim())}`, s === 'nha-gai' && `ben=${s}`].filter(Boolean).join('&');
+        const q = name.trim() ? `ten=${encodeURIComponent(name.trim())}` : '';
         return u.origin + u.pathname + (q ? `?${q}` : '');
       };
       const slug = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'khach';

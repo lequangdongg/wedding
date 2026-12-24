@@ -2,7 +2,10 @@
 import { families, sides, keep, couple, mapsUrl, icsUrl, type SideKey } from '../data/wedding';
 // Thiệp mời online: HAI thiệp — nhà trai (Lễ Thành Hôn) và nhà gái (Lễ Vu Quy). Thiệp của bên mời (?ben=) đứng trước.
 // Mỗi thiệp mời dự Tiệc cưới của bên đó, lễ (Thành Hôn / Vu Quy) ghi kèm bên dưới.
-const cards = (['nam', 'nu'] as SideKey[]).map((k) => {
+// only: trang riêng /nha-trai/ hoặc /nha-gai/ -> chỉ 1 thiệp của bên đó.
+interface Props { only?: SideKey }
+const { only } = Astro.props;
+const cards = ((only ? [only] : ['nam', 'nu']) as SideKey[]).map((k) => {
   const evs = sides[k].events;
   const main = evs.find((e) => e.kind === 'Tiệc cưới') ?? evs[0];
   const other = evs.find((e) => e !== main);
@@ -30,13 +33,15 @@ const icon = {
     </div>
     <p class="inv__news" data-fade>
       Trân trọng báo tin
+      {only ? <span class="inv__cer"><strong>{sides[only].ceremony}</strong></span> : <>
       <span class="inv__cer only-nam"><strong>{sides.nam.ceremony}</strong><i>&amp;</i><strong>{sides.nu.ceremony}</strong></span>
       <span class="inv__cer only-nu"><strong>{sides.nu.ceremony}</strong><i>&amp;</i><strong>{sides.nam.ceremony}</strong></span>
+      </>}
       của hai con chúng tôi
     </p>
 
     <!-- THIỆP MỜI ONLINE: tên khách lấy từ ?ten=... (mặc định "Quý Khách") -->
-    <div class="ic-pair" data-fade>
+    <div class:list={['ic-pair', only && 'ic-pair--one']} data-fade>
     {cards.map((c) => (
       <article class:list={['ic', `ic--${c.k}`]} aria-label={`Thiệp mời ${c.label} · ${c.ceremony}`}>
         <div class="ic__paper">
@@ -73,7 +78,7 @@ const icon = {
       </article>
     ))}
     </div>
-    <p class="ic-hint" aria-hidden="true">Vuốt ngang để xem thiệp <span class="only-nam">nhà gái</span><span class="only-nu">nhà trai</span> →</p>
+    {!only && <p class="ic-hint" aria-hidden="true">Vuốt ngang để xem thiệp <span class="only-nam">nhà gái</span><span class="only-nu">nhà trai</span> →</p>}
   </div>
 </section>
 
@@ -98,6 +103,8 @@ const icon = {
   .ic { width: 100%; scroll-snap-align: center; text-align: center; display: flex; }
   .ic > .ic__paper { flex: 1; } /* 2 thiệp cao bằng nhau, nút thẳng hàng */
   :global(html[data-side='nu']) .ic--nu { order: -1; }
+  /* trang riêng 1 bên: 1 thiệp ở giữa */
+  .ic-pair--one { grid-auto-columns: min(100%, 560px); justify-content: center; overflow: visible; }
   .ic-hint { margin-top: -10px; font-size: 12px; letter-spacing: .08em; color: var(--c-graphite); }
   .ic__cer { margin-top: 10px; white-space: nowrap; font-family: var(--f-display); font-size-adjust: var(--fsa-display); font-weight: 600; font-size: clamp(1.35rem, .95rem + 2.6vw, 2.25rem); line-height: 1.2; letter-spacing: .1em; text-transform: uppercase; color: var(--c-bordeaux); }
   .inv__cer { display: block; }
@@ -158,6 +165,7 @@ const icon = {
   .ic__btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   @media (min-width: 1024px) {
     .ic-pair { width: min(1160px, calc(100vw - 2 * var(--gutter))); margin: 24px 0 0; padding: 0; grid-auto-flow: row; grid-template-columns: 1fr 1fr; grid-auto-columns: auto; gap: 32px; overflow: visible; align-items: stretch; }
+    .ic-pair--one { width: min(600px, 100%); grid-template-columns: 1fr; }
     .ic-hint { display: none; }
   }
   @media (min-width: 768px) {

@@ -3,14 +3,15 @@ import '../styles/global.css';
 import { site } from '../data/wedding';
 
 /** app=false: trang phụ (vd. /checkin) không chạy màn chờ, hiệu ứng cuộn, nhạc… của trang thiệp */
-interface Props { side?: 'nam' | 'nu'; title?: string; description?: string; ogImage?: string; noindex?: boolean; app?: boolean }
-const { side, title = site.title, description = site.description, ogImage = '/og.jpg', noindex = false, app = true } = Astro.props;
+/** lock: trang riêng của 1 bên (/nha-trai/, /nha-gai/) -> bỏ qua ?ben=, chỉ hiện thiệp của bên đó */
+interface Props { side?: 'nam' | 'nu'; lock?: boolean; title?: string; description?: string; ogImage?: string; noindex?: boolean; app?: boolean }
+const { side, lock = false, title = site.title, description = site.description, ogImage = '/og.jpg', noindex = false, app = true } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const publicPath = import.meta.env.BASE_URL.replace(/\/$/, '');
 const og = new URL(`${publicPath}${ogImage}`, Astro.site);
 ---
 <!doctype html>
-<html lang="vi" class="no-js" data-side={side}>
+<html lang="vi" class="no-js" data-side={side} data-lock={lock ? side : undefined}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -30,7 +31,7 @@ const og = new URL(`${publicPath}${ogImage}`, Astro.site);
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href={`${publicPath}/favicon.svg`} type="image/svg+xml" />
     <link rel="apple-touch-icon" href={`${publicPath}/apple-touch-icon.png`} />
-    <script is:inline>
+    <script is:inline define:vars={{ publicPath }}>
       document.documentElement.classList.replace('no-js', 'js');
       try { if (sessionStorage.getItem('dc-seen')) document.documentElement.classList.add('skip-loader'); } catch (e) {}
       // Link/QR cũ (/?checkin hoặc /#checkin) -> trang check-in riêng /checkin/ (giữ ?ten=)
@@ -39,11 +40,19 @@ const og = new URL(`${publicPath}${ogImage}`, Astro.site);
         if (!/\/checkin\/?$/.test(location.pathname) && (cp.has('checkin') || location.hash === '#checkin')) {
           cp.delete('checkin');
           var qs = cp.toString();
-          location.replace(location.pathname.replace(/\/?$/, '/') + 'checkin/' + (qs ? '?' + qs : ''));
+          location.replace(publicPath + '/checkin/' + (qs ? '?' + qs : ''));
         }
       } catch (e) {}
-      // bên mời (?ben=nha-gai) đặt ngay từ đầu -> thứ tự gia đình, thiệp, lịch đúng ngay lần vẽ đầu
-      try { var bn = new URLSearchParams(location.search).get('ben'); if (bn === 'nha-gai' || bn === 'nu') document.documentElement.dataset.side = 'nu'; else if (bn === 'nha-trai' || bn === 'nam') document.documentElement.dataset.side = 'nam'; } catch (e) {}
+      // link cũ /?ben=nha-gai | nha-trai -> trang riêng /nha-gai/ | /nha-trai/ (giữ ?ten=, #mục)
+      try {
+        var bq = new URLSearchParams(location.search), bn = bq.get('ben');
+        var bs = bn === 'nha-gai' || bn === 'nu' ? 'nha-gai' : bn === 'nha-trai' || bn === 'nam' ? 'nha-trai' : '';
+        if (bs && !document.documentElement.dataset.lock && location.pathname.replace(/\/+$/, '') === publicPath) {
+          bq.delete('ben');
+          var bqs = bq.toString();
+          location.replace(publicPath + '/' + bs + '/' + (bqs ? '?' + bqs : '') + location.hash);
+        }
+      } catch (e) {}
     </script>
     <slot name="head" />
   </head>
@@ -69,7 +78,7 @@ const og = new URL(`${publicPath}${ogImage}`, Astro.site);
           // mã hoá bằng encodeURIComponent: khoảng trắng = %20, dấu cộng = %2B (không nhầm nhau)
           var q = 'ten=' + encodeURIComponent(g);
           var sp = new URLSearchParams(location.search);
-          ['ben', 'now'].forEach(function (k) { if (sp.get(k)) q += '&' + k + '=' + encodeURIComponent(sp.get(k)); });
+          ['now'].forEach(function (k) { if (sp.get(k)) q += '&' + k + '=' + encodeURIComponent(sp.get(k)); });
           history.replaceState(null, '', location.pathname + '?' + q + location.hash);
         } catch (e) {}
       })();

@@ -1,7 +1,10 @@
 ---
 import Icon from './Icon.astro';
 import { sides, mapsUrl, calendarUrl, icsUrl, type SideKey } from '../data/wedding';
-const keys: SideKey[] = ['nu', 'nam'];
+// only: trang riêng /nha-trai/ hoặc /nha-gai/ -> chỉ lịch của bên đó, không có nút chọn bên
+interface Props { only?: SideKey }
+const { only } = Astro.props;
+const keys: SideKey[] = only ? [only] : ['nu', 'nam'];
 ---
 <section class="ev" id="su-kien">
   <div class="wrap">
@@ -10,16 +13,16 @@ const keys: SideKey[] = ['nu', 'nam'];
         <p class="eyebrow">03 / 05 — Sự kiện</p>
         <h2 class="h2" data-split>Lịch trình <em class="it">ngày vui</em></h2>
       </div>
-      <p class="ev__lead" data-fade>Hôn lễ được tổ chức tại hai nơi. Chọn bên mời bạn để xem giờ và địa điểm.</p>
+      <p class="ev__lead" data-fade>{only ? `Giờ và địa điểm các nghi lễ bên ${sides[only].label.toLowerCase()}.` : 'Hôn lễ được tổ chức tại hai nơi. Chọn bên mời bạn để xem giờ và địa điểm.'}</p>
     </div>
 
-    <div class="ev__switch" role="group" aria-label="Chọn bên mời" data-fade>
+    {!only && <div class="ev__switch" role="group" aria-label="Chọn bên mời" data-fade>
       {keys.map((k) => (
         <button type="button" data-side-btn={k} aria-pressed={k === 'nam' ? 'true' : 'false'}>
           <strong>{sides[k].label}</strong><span>{sides[k].sub}</span>
         </button>
       ))}
-    </div>
+    </div>}
 
     {keys.map((k) => (
       <div class={`ev__cards only-${k}`}>

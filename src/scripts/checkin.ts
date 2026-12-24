@@ -1,9 +1,11 @@
 /**
  * CHECK-IN ẢNH / VIDEO
  * - Ảnh: camera (getUserMedia) hoặc chọn ảnh -> nén (tối đa 1280px, JPEG) + đóng dấu "Đông ♥ Châu" ở góc trái.
- * - Video: quay tối đa 15 giây (MediaRecorder, ưu tiên MP4) hoặc chọn video có sẵn (nặng/dài quá -> nén lại 720p, tối đa 20 giây);
+ * - Video: quay tối đa 5 phút (MediaRecorder 720p, ưu tiên MP4) hoặc chọn video có sẵn (nặng/dài quá -> nén lại 720p, tối đa 5 phút);
  *   kèm 1 ảnh bìa (khung hình đầu, có dấu) để Góc check-in hiện ngay.
- * -> gửi { type: 'checkin', name, caption, image, video? } tới web app Apps Script (cùng PUBLIC_WISHES_ENDPOINT).
+ *   File video tải THẲNG lên Google Drive theo từng phần 8MB (resumable upload; Apps Script chỉ mở phiên tải: type 'upload-start'),
+ *   nên không bị giới hạn dung lượng của Apps Script; có % tiến độ, rớt mạng thì thử lại phần đang gửi.
+ * -> gửi { type: 'checkin', name, caption, image, videoId? } tới web app Apps Script (cùng PUBLIC_WISHES_ENDPOINT).
  *   Video được phát trực tiếp từ Drive; trình duyệt không phát được -> dùng trình phát của Google Drive.
  * Bấm ảnh ở Góc check-in -> xem lớn ngay trên trang (lightbox), không chuyển sang trang khác.
  * Góc check-in: GET ?type=checkins, hỏi lại định kỳ để thấy ảnh khách khác vừa đăng; phát sự kiện 'dc:checkins' cho thông báo nổi.
@@ -13,9 +15,12 @@ import { $, $$, guestName, S } from './shared';
 export type Checkin = { t: string; name: string; caption: string; id?: string; src: string; video?: string; vsrc?: string };
 
 const MAX_SIDE = 1280;
-const REC_MAX = 15;                  // giây quay tối đa
-const CLIP_MAX = 20;                 // video chọn từ máy: dài hơn -> lấy 20 giây đầu
-const VIDEO_MAX_BYTES = 12 * 1024 * 1024; // giới hạn gửi lên Apps Script (base64 ~16MB)
+const REC_MAX = 300;                       // quay tối đa 5 phút
+const CLIP_MAX = 300;                      // video chọn từ máy: dài hơn -> lấy 5 phút đầu
+const UPLOAD_MAX = 150 * 1024 * 1024;      // video chọn từ máy nặng hơn -> nén 720p trước khi gửi
+const BASE64_MAX = 12 * 1024 * 1024;       // dự phòng: gửi kèm qua Apps Script (base64) nếu không mở được phiên tải lên Drive
+const CHUNK = 32 * 256 * 1024;             // 8MB / phần (bội số 256KB theo yêu cầu của Drive)
+const mb = (n: number) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0);
 const driveVideo = (id: string) => `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}`;
 const drivePlayer = (id: string) => `https://drive.google.com/file/d/${encodeURIComponent(id)}/preview`;
 const recMime = () => {
@@ -25,7 +30,15 @@ const recMime = () => {
 };
 const toDataUrl = (b: Blob) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(b); });
 const isVideo = (c: Checkin) => !!(c.video || c.vsrc);
-const mmss = (s: number) => `00:${String(Math.min(59, Math.floor(s))).padStart(2, '0')}`;
+const mmss = (s: number) => { s = Math.floor(s); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+/** giữ màn hình sáng khi quay / nén / tải lên (máy hỗ trợ) */
+let wake: { release: () => Promise<void> } | null = null;
+const keepAwake = async (on: boolean) => {
+  try {
+    if (on && !wake) wake = await (navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } }).wakeLock?.request('screen') ?? null;
+    if (!on && wake) { await wake.release(); wake = null; }
+  } catch { wake = null; }
+};
 const POLL = 30000, MAX_POLLS = 40;
 const dateFmt = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
 
@@ -312,21 +325,21 @@ export function initCheckin() {
     const poster = w && h ? draw(video, w, h, 900) : '';
     const chunks: Blob[] = [];
     try {
-      rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2_500_000, audioBitsPerSecond: 96_000 });
+      rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 1_600_000, audioBitsPerSecond: 96_000 }); // 5 phút ≈ 60MB
     } catch { rec = new MediaRecorder(stream); }
     recCancelled = false;
     rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
     rec.onstop = () => {
-      cancelAnimationFrame(recRaf); cam.classList.remove('is-rec'); recBox.hidden = true; recBar.hidden = true;
+      cancelAnimationFrame(recRaf); void keepAwake(false); cam.classList.remove('is-rec'); recBox.hidden = true; recBar.hidden = true;
       modes.forEach((m) => { m.disabled = false; });
       const type = (rec?.mimeType || mime || 'video/webm').split(';')[0];
       rec = null;
       if (recCancelled || !chunks.length) return;
       const blob = new Blob(chunks, { type });
-      if (blob.size > VIDEO_MAX_BYTES) { say('Video nặng quá, bạn quay ngắn hơn chút nhé.', 'error'); reset(); return; }
       showClip(blob, poster || plainPoster());
     };
-    rec.start(500);
+    rec.start(1000);
+    void keepAwake(true);
     recT0 = performance.now();
     cam.classList.add('is-rec'); recBox.hidden = false; recBar.hidden = false; say('');
     modes.forEach((m) => { m.disabled = true; });
@@ -367,7 +380,7 @@ export function initCheckin() {
       const dst = ac.createMediaStreamDestination(); ac.createMediaElementSource(v).connect(dst);
       dst.stream.getAudioTracks().forEach((t) => out.addTrack(t));
     } catch { /* không lấy được tiếng -> video không tiếng */ }
-    const r = new MediaRecorder(out, { mimeType: mime, videoBitsPerSecond: 2_000_000, audioBitsPerSecond: 96_000 });
+    const r = new MediaRecorder(out, { mimeType: mime, videoBitsPerSecond: 1_600_000, audioBitsPerSecond: 96_000 });
     const chunks: Blob[] = [];
     r.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
     const end = Math.min(dur, CLIP_MAX);
@@ -375,13 +388,13 @@ export function initCheckin() {
     let raf = 0;
     const paint = () => {
       g.drawImage(v, 0, 0, c.width, c.height);
-      busyText.textContent = `Đang nén video… ${Math.min(99, Math.round((v.currentTime / end) * 100))}%`;
+      busyText.textContent = `Đang nén video… ${Math.min(99, Math.round((v.currentTime / end) * 100))}% · giữ màn hình mở nhé`;
       if (v.currentTime >= end || v.ended) { cancelAnimationFrame(raf); v.pause(); if (r.state !== 'inactive') r.stop(); return; }
       raf = requestAnimationFrame(paint);
     };
     v.currentTime = 0;
     try { await v.play(); } catch { v.muted = true; await v.play(); }
-    r.start(500); paint();
+    r.start(1000); paint();
     v.onended = () => { if (r.state !== 'inactive') r.stop(); };
     await done;
     const type = (r.mimeType || mime).split(';')[0];
@@ -396,12 +409,12 @@ export function initCheckin() {
       const dur = v && isFinite(v.duration) ? v.duration : 0;
       const poster = (v && await frameOf(v, Math.min(0.5, dur / 2)).catch(() => '')) || plainPoster();
       let blob: Blob = f;
-      if (f.size > VIDEO_MAX_BYTES || dur > CLIP_MAX + 0.5) {
+      if (f.size > UPLOAD_MAX || dur > CLIP_MAX + 1) {
         if (!v) throw new Error('Máy không đọc được video này để nén. Bạn quay trực tiếp trên trang nhé.');
-        setBusy(dur > CLIP_MAX + 0.5 ? `Video dài hơn ${CLIP_MAX} giây — lấy ${CLIP_MAX} giây đầu…` : 'Đang nén video…');
-        const small = await compress(url, dur);
-        if (!small || !small.size) throw new Error('Video nặng quá. Bạn quay trực tiếp trên trang (tối đa 15 giây) nhé.');
-        if (small.size > VIDEO_MAX_BYTES) throw new Error('Video vẫn còn nặng. Bạn chọn đoạn ngắn hơn nhé.');
+        setBusy(dur > CLIP_MAX + 1 ? 'Video dài hơn 5 phút — lấy 5 phút đầu…' : 'Đang nén video…');
+        void keepAwake(true);
+        const small = await compress(url, dur).finally(() => keepAwake(false));
+        if (!small || !small.size) throw new Error('Video nặng quá. Bạn quay trực tiếp trên trang (tối đa 5 phút) nhé.');
         blob = small;
       }
       showClip(blob, poster);
@@ -450,6 +463,45 @@ export function initCheckin() {
       x.send(body);
     });
   }
+  /** gửi 1 phần của file tới phiên tải lên Drive */
+  function putChunk(url: string, part: Blob, from: number, total: number, onProgress: (loaded: number) => void) {
+    return new Promise<{ status: number; range: string | null; body: string }>((ok, no) => {
+      const x = new XMLHttpRequest();
+      x.open('PUT', url);
+      x.setRequestHeader('Content-Range', `bytes ${from}-${from + part.size - 1}/${total}`);
+      x.upload.onprogress = (e) => onProgress(e.loaded);
+      x.onload = () => { let range: string | null = null; try { range = x.getResponseHeader('Range'); } catch { /* không đọc được */ } ok({ status: x.status, range, body: x.responseText }); };
+      x.onerror = x.ontimeout = () => no(new Error('net'));
+      x.timeout = 120000;
+      x.send(part);
+    });
+  }
+  /** mở phiên tải lên Drive (Apps Script) rồi gửi file theo từng phần; trả về ID file video */
+  async function uploadVideo(blob: Blob, name: string, onProgress: (sent: number) => void): Promise<string> {
+    const r = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, credentials: 'omit',
+      body: JSON.stringify({ type: 'upload-start', name, mime: blob.type || 'video/mp4', size: blob.size, origin: location.origin }) });
+    const j = await r.json().catch(() => null);
+    if (!j?.ok || !j.upload) throw Object.assign(new Error(j?.error || 'start'), { start: true });
+    let off = 0, tries = 0;
+    while (off < blob.size) {
+      const end = Math.min(off + CHUNK, blob.size);
+      try {
+        const res = await putChunk(j.upload, blob.slice(off, end), off, blob.size, (n) => onProgress(off + n));
+        if (res.status === 308) { // phần này đã nhận; Range (nếu đọc được) cho biết chính xác đã nhận tới đâu
+          const m = res.range && /bytes=0-(\d+)/.exec(res.range);
+          off = m ? Number(m[1]) + 1 : end; tries = 0; continue;
+        }
+        if (res.status === 200 || res.status === 201) { const f = JSON.parse(res.body); if (f?.id) { onProgress(blob.size); return f.id as string; } }
+        if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) throw Object.assign(new Error('rejected'), { fatal: true });
+        throw new Error('retry');
+      } catch (err) {
+        if ((err as { fatal?: boolean }).fatal || ++tries > 4) throw Object.assign(err as Error, { sent: off });
+        await new Promise((ok) => setTimeout(ok, 1500 * tries)); // rớt mạng -> chờ rồi gửi lại phần này
+      }
+    }
+    throw new Error('incomplete');
+  }
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (send.disabled) return;
@@ -464,8 +516,21 @@ export function initCheckin() {
     try {
       if (endpoint) {
         const payload: Record<string, string> = { type: 'checkin', name, caption, image };
-        if (isVid) payload.video = await toDataUrl(clipBlob!);
-        const j = await post(JSON.stringify(payload), (p) => { if (isVid) say(`Đang tải video lên… ${Math.round(p * 100)}%`, 'sending'); });
+        if (isVid) {
+          const blob = clipBlob!;
+          void keepAwake(true);
+          try {
+            payload.videoId = await uploadVideo(blob, name, (n) =>
+              say(`Đang tải video lên… ${Math.min(100, Math.round((n / blob.size) * 100))}% (${mb(n)}/${mb(blob.size)}MB) · giữ màn hình mở nhé`, 'sending'));
+          } catch (err) {
+            // chưa mở được phiên tải lên Drive (máy chủ cũ / trình duyệt chặn) -> video nhỏ thì gửi kèm qua Apps Script
+            const first = (err as { start?: boolean; sent?: number }).start || !(err as { sent?: number }).sent;
+            if (!(first && blob.size <= BASE64_MAX)) throw err;
+            payload.video = await toDataUrl(blob);
+          } finally { void keepAwake(false); }
+          say('Đang lưu video…', 'sending');
+        }
+        const j = await post(JSON.stringify(payload), (p) => { if (payload.video) say(`Đang tải video lên… ${Math.round(p * 100)}%`, 'sending'); });
         if (!j?.ok) { say(j?.error || `Chưa đăng được ${what}. Vui lòng thử lại.`, 'error'); return; }
         // hiện ngay bằng ảnh / video trên máy (Drive cần vài giây để có ảnh thu nhỏ)
         add([{ ...local, id: j.checkin?.id, t: j.checkin?.t || local.t, ...(isVid ? { video: j.checkin?.video || '' } : {}) }], true);
@@ -476,8 +541,13 @@ export function initCheckin() {
       clipUrl = ''; reset();
       say(endpoint ? `Đã đăng ${what} check-in. Cảm ơn bạn!` : `Đã thêm ${what} xem thử (chưa lưu).`, 'sent');
       wall.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } catch {
-      say(`Chưa xác nhận được việc đăng ${what}. Hãy kiểm tra Góc check-in trước khi đăng lại.`, 'error');
+    } catch (err) {
+      const sent = (err as { sent?: number }).sent;
+      say(isVid && sent !== undefined
+        ? 'Mạng yếu nên chưa tải xong video. Bạn kiểm tra kết nối (Wi-Fi) rồi bấm Đăng video lại nhé.'
+        : isVid && (err as { start?: boolean }).start
+          ? 'Chưa mở được phiên tải video. Bạn thử lại sau ít phút nhé.'
+          : `Chưa xác nhận được việc đăng ${what}. Hãy kiểm tra Góc check-in trước khi đăng lại.`, 'error');
     } finally {
       send.disabled = false; cam.classList.remove('is-sending');
     }

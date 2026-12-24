@@ -27,12 +27,16 @@ function setup() {
 /* ====================== CHECK-IN ẢNH / VIDEO ======================
  * Ảnh, video lưu trong thư mục Google Drive (tạo bởi setupCheckin), mỗi lượt check-in là 1 hàng ở trang tính "Check-in".
  * Video: cột "Ảnh" là link video, "File ID" là ảnh bìa (trang web tự tạo), cột G "Video ID" là file video.
+ * Video lớn (tới 5 phút): trang web gọi type 'upload-start' -> Apps Script mở 1 phiên tải lên Drive (resumable)
+ * trong thư mục check-in và trả về đường dẫn phiên; trình duyệt gửi file thẳng tới Drive, xong thì gửi type 'checkin' kèm videoId.
  * Bỏ tick cột "Hiện" để ẩn khỏi trang cưới.
  */
 const CHECKIN_HEADERS = ['Thời gian', 'Tên', 'Lời nhắn', 'Ảnh', 'File ID', 'Hiện'];
 const CHECKIN_TAB = 'Check-in';
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // ảnh đã được trang web nén (~1280px JPEG), giới hạn 2MB
-const MAX_VIDEO_BYTES = 13 * 1024 * 1024; // video ≤15 giây (trang web đã nén), giới hạn 13MB
+const MAX_VIDEO_BYTES = 13 * 1024 * 1024; // video gửi kèm (base64, dự phòng), giới hạn 13MB
+const MAX_UPLOAD_BYTES = 200 * 1024 * 1024; // video tải thẳng lên Drive (tối đa 5 phút), giới hạn 200MB
+const VIDEO_TYPES = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/x-m4v': 'm4v', 'video/3gpp': '3gp' };
 const VIDEO_COL = 7;                      // cột G: Video ID (ngoài 6 cột gốc, để không ảnh hưởng hàng cũ)
 const CACHE_SECONDS = 10;                // gom các lượt hỏi liên tục của khách -> nhẹ cho Apps Script
 
@@ -127,6 +131,7 @@ function doPost(event) {
     return json_({ ok: false, error: 'Dữ liệu gửi không hợp lệ.' });
   }
   if (data && data.type === 'checkin') return postCheckin_(data);
+  if (data && data.type === 'upload-start') return startUpload_(data);
   if (body.length > 16000) return json_({ ok: false, error: 'Dữ liệu gửi không hợp lệ.' });
   const name = text_(data?.name);
   const message = text_(data?.message);
@@ -158,6 +163,59 @@ function doPost(event) {
   }
 }
 
+/** Mở phiên tải video lên Drive (resumable) trong thư mục check-in; trình duyệt tự gửi file tới đường dẫn trả về. */
+function startUpload_(data) {
+  const name = text_(data.name);
+  const mime = text_(data.mime).split(';')[0];
+  const size = Number(data.size);
+  if (!name || name.length > 80 || !VIDEO_TYPES[mime] || !(size > 0) || size > MAX_UPLOAD_BYTES) {
+    return json_({ ok: false, error: size > MAX_UPLOAD_BYTES ? 'Video quá lớn.' : 'Video không hợp lệ.' });
+  }
+  try {
+    const folderId = PropertiesService.getScriptProperties().getProperty('checkinFolderId');
+    if (!folderId) throw new Error('Chưa chạy setupCheckin.');
+    const stamp = Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'yyyyMMdd-HHmmss');
+    const fileName = stamp + '-' + name.replace(/[^\p{L}\p{N} ]/gu, '').slice(0, 40) + '.' + VIDEO_TYPES[mime];
+    const headers = {
+      Authorization: 'Bearer ' + ScriptApp.getOAuthToken(),
+      'X-Upload-Content-Type': mime,
+      'X-Upload-Content-Length': String(size),
+    };
+    // Origin của trang cưới -> Drive cho phép trình duyệt gửi file tới phiên này (CORS)
+    const origin = typeof data.origin === 'string' && /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(data.origin) ? data.origin : '';
+    const open = (withOrigin) => UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', {
+      method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
+      headers: withOrigin && origin ? Object.assign({ Origin: origin }, headers) : headers,
+      payload: JSON.stringify({ name: fileName, parents: [folderId], mimeType: mime }),
+    });
+    let res;
+    try { res = open(true); } catch (e) { res = open(false); }
+    const all = res.getAllHeaders();
+    const url = all.Location || all.location;
+    if (res.getResponseCode() !== 200 || !url) throw new Error('Drive ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
+    return json_({ ok: true, upload: url });
+  } catch (error) {
+    console.error(error);
+    return json_({ ok: false, error: 'Chưa mở được phiên tải video.' });
+  }
+}
+
+/** Video đã tải thẳng lên Drive: phải nằm trong thư mục check-in, đúng loại video, vừa tạo trong 1 ngày. */
+function uploadedVideo_(videoId, folderId) {
+  if (typeof videoId !== 'string' || !/^[\w-]{10,}$/.test(videoId)) return null;
+  try {
+    const file = DriveApp.getFileById(videoId);
+    const parents = file.getParents();
+    let inFolder = false;
+    while (parents.hasNext()) if (parents.next().getId() === folderId) inFolder = true;
+    if (!inFolder || !/^video\//.test(file.getMimeType()) || file.getSize() > MAX_UPLOAD_BYTES) return null;
+    if (Date.now() - file.getDateCreated().getTime() > 24 * 3600 * 1000) return null;
+    return file;
+  } catch (e) {
+    return null;
+  }
+}
+
 function postCheckin_(data) {
   const name = text_(data.name);
   const caption = text_(data.caption);
@@ -171,7 +229,9 @@ function postCheckin_(data) {
   if (bytes.length > MAX_IMAGE_BYTES) return json_({ ok: false, error: 'Ảnh quá lớn.' });
   // video (tuỳ chọn): ảnh ở trên là ảnh bìa
   let vm = null, vbytes = null;
-  if (typeof data.video === 'string' && data.video) {
+  if (data.videoId) {
+    // video đã tải thẳng lên Drive -> kiểm tra ở dưới
+  } else if (typeof data.video === 'string' && data.video) {
     vm = /^data:(video\/(?:mp4|webm|quicktime|x-m4v|3gpp));base64,([A-Za-z0-9+/=]+)$/.exec(data.video);
     if (!vm) return json_({ ok: false, error: 'Định dạng video chưa hỗ trợ.' });
     try { vbytes = Utilities.base64Decode(vm[2]); } catch (e) { return json_({ ok: false, error: 'Video không hợp lệ.' }); }
@@ -186,13 +246,17 @@ function postCheckin_(data) {
     const stamp = Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'yyyyMMdd-HHmmss');
     const base = stamp + '-' + name.replace(/[^\p{L}\p{N} ]/gu, '').slice(0, 40);
     const folder = DriveApp.getFolderById(folderId);
-    const file = folder.createFile(Utilities.newBlob(bytes, m[1], base + (vm ? '-bia.' : '.') + ext));
+    const file = folder.createFile(Utilities.newBlob(bytes, m[1], base + (vm || data.videoId ? '-bia.' : '.') + ext));
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); // để trang cưới hiện được ảnh
     file.setDescription(caption);
     let vfile = null;
-    if (vm) {
-      const vext = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/x-m4v': 'm4v', 'video/3gpp': '3gp' }[vm[1]];
-      vfile = folder.createFile(Utilities.newBlob(vbytes, vm[1], base + '.' + vext));
+    if (data.videoId) {
+      vfile = uploadedVideo_(data.videoId, folderId);
+      if (!vfile) { file.setTrashed(true); return json_({ ok: false, error: 'Không tìm thấy video vừa tải lên, bạn thử lại nhé.' }); }
+    } else if (vm) {
+      vfile = folder.createFile(Utilities.newBlob(vbytes, vm[1], base + '.' + VIDEO_TYPES[vm[1]]));
+    }
+    if (vfile) {
       vfile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
       vfile.setDescription(caption);
     }
